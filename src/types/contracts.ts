@@ -1,0 +1,10 @@
+export const CUT_SHOTS=['wide_room','closeup_tape','closeup_hands','closeup_eye','insert_evidence','ptsd_flash'] as const;
+export const CUT_ACTIONS=['lean_forward','slam_table','rub_temple','look_away','remove_glasses','flip_page','lean_back','write_note'] as const;
+export type CutShot=typeof CUT_SHOTS[number];
+export type CutAction=typeof CUT_ACTIONS[number];
+export type CutFlash='fire'|'backpack'|'negative';
+export type CutDirection={shot:CutShot;action?:CutAction;flash?:CutFlash;letterbox?:boolean};
+export type DroneAlert='patrol'|'suspicious'|'alert'|'disabled';
+export type DroneDisable='blade'|'emp'|'panel'|'deflect';
+export type DroneVisual={id:string;x:number;y:number;facing:-1|1;alert:DroneAlert;laserTicks:number;targetX:number;targetY:number;disabled?:DroneDisable;age:number};
+export type SecurityPanelVisual={x:number;y:number;progress:number;disabled:boolean};

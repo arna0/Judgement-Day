@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050508"><title>Judgement Day</title></head>
+<body><main id="game" class="game" tabindex="-1" aria-label="Judgement Day, игровой экран">
+ <canvas id="screen" width="384" height="216" aria-hidden="true"></canvas>
+ <div id="hud" class="hud">
+  <div id="rec" class="rec" aria-hidden="true"><i></i><span>REC</span><span id="reel">TAPE 01</span><time id="timecode">00:00:00</time></div>
+  <aside id="mission" class="mission" aria-label="Задача" hidden><p id="objective"></p></aside>
+  <div id="chrono" class="chrono" hidden><span>ХРОНО</span><progress id="energy" aria-label="Заряд Хроно-синапса" max="155" value="155"></progress></div>
+  <p id="near-action" class="near-action" hidden><kbd id="near-key">E</kbd><span id="near-label"></span></p>
+  <p id="memory-note" class="memory-note" role="status" hidden></p>
+  <div id="rewind" class="rewind" hidden aria-hidden="true">◀◀ ПЕРЕМОТКА</div>
+  <section id="dialogue" class="dialogue" aria-label="Диалог" hidden>
+   <p id="speaker" class="speaker"></p><p id="line"></p><span id="advance-caret" class="advance" aria-hidden="true" hidden></span>
+  </section>
+  <section id="street-talk" class="street-talk" aria-label="Разговор в воспоминании" aria-hidden="true" data-active="false">
+   <div class="street-panel left" id="panel-marat" aria-hidden="true"><div class="portrait-field"><canvas id="head-marat" width="128" height="112"></canvas></div></div>
+   <div class="street-panel right" id="panel-ada" aria-hidden="true"><div class="portrait-field"><canvas id="head-ada" width="128" height="112"></canvas></div></div>
+   <div class="street-strip"><p id="street-speaker"></p><p id="street-line"></p><span class="advance" id="street-caret" aria-hidden="true" hidden></span></div>
+  </section>
+  <p id="story-full" class="sr" aria-live="polite"></p>
+  <div id="controls" class="controls" hidden>
+   <div><button type="button" data-hold="left" aria-label="Влево">◀</button><button type="button" data-hold="right" aria-label="Вправо">▶</button></div>
+   <div><button type="button" data-hold="jump" aria-label="Прыжок">▲</button><button type="button" id="act" aria-label="Действие">E</button><button type="button" id="dash" aria-label="Рывок">Q</button><button type="button" data-hold="chrono" id="slow" aria-label="Хроно" hidden>◷</button></div>
+  </div>
+  <button type="button" id="dossier-toggle" class="dossier-toggle" aria-label="Открыть досье и импланты" aria-haspopup="dialog" aria-expanded="false"><kbd>TAB</kbd> ДЕЛО</button>
+ </div>
+ <section id="dossier" class="dossier" role="dialog" aria-modal="true" aria-labelledby="dossier-title" hidden></section>
+</main><script type="module" src="/src/main.ts"></script></body>
+</html>

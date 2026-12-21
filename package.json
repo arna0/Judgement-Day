@@ -1,0 +1,18 @@
+{
+  "name": "judgementday",
+  "private": true,
+  "version": "0.8.3",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --experimental-strip-types --test tests/*.test.ts tests/validate_content.ts",
+    "preview": "vite preview --host 127.0.0.1",
+    "standalone": "npm run build && node scripts/standalone.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.0"
+  }
+}

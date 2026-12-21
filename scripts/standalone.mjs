@@ -1,0 +1,11 @@
+import { readFile, writeFile } from 'node:fs/promises';
+const root = new URL('../dist/', import.meta.url);
+const html = await readFile(new URL('index.html',root),'utf8');
+const js = html.match(/<script\b[^>]*src="([^"]+)"[^>]*><\/script>/);
+const css = html.match(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/);
+if(!js||!css) throw new Error('Missing build assets');
+const [code,style] = await Promise.all([js,css].map(m=>readFile(new URL(m[1].replace(/^\//,''),root),'utf8')));
+if(/<\/script/i.test(code)||/<\/style/i.test(style)) throw new Error('Unsafe inline closing tag');
+const output=process.argv[2]||'Judgement-Day-Cassette-I.html';
+if(!/^Judgement-Day-[A-Za-z0-9-]+\.html$/.test(output))throw new Error('Expected a Judgement Day HTML basename');
+await writeFile(new URL(output,root),html.replace(js[0],()=>'<script type="module">'+code+'</script>').replace(css[0],()=>'<style>'+style+'</style>'));
