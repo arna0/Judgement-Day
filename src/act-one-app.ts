@@ -3,7 +3,12 @@ import {drawHeavyMarat,type HeavyPose} from './heavy-marat.ts';
 import {drawCharacter} from './characters.ts';
 import {drawWorldPortrait} from './world-portraits.ts';
 import {ACT1_STREET,paintActOneStreet,paintActOneRoom,paintActOnePrologue} from './act-one-scenes.ts';
-import {createCombat,rehydrateCombat,stepCombat,advanceCombatRoom,retryCombat,combatTotals,combatHints,combatExitHint,combatInteraction,cameraFocusX,combatNoiseRadius,COMBAT_ROOMS,type CombatState,type CombatInput} from './act-one-combat.ts';
+import {createCombat,rehydrateCombat,stepCombat,advanceCombatRoom,retryCombat,combatTotals,combatHints,combatExitHint,combatInteraction,combatCameraX,cameraFocusX,combatNoiseRadius,COMBAT_ROOMS,type CombatState,type CombatInput} from './act-one-combat.ts';
+import {pointOnFrame,aimAtPoint,keyboardDirection,type AimPoint} from './act-one-aim.ts';
+import {environmentPrompt} from './act-one-env.ts';
+import {paintCombatEnvironment,paintCombatEnvironmentFront} from './act-one-env-art.ts';
+import {paintGuard} from './act-one-guard-art.ts';
+import {createActOneExposure,resetActOneExposure,paintActOneGhosts,paintActOneTracer} from './act-one-chrono-fx.ts';
 import * as story from './content/act-one.ts';
 import {getActOneCutDirection,getActOneCutEvidence} from './content/act-one-direction.ts';
 import {renderActOneCinematic,actOneCutAudio,actOneCutFlashVisible} from './act-one-cinematic.ts';
@@ -15,13 +20,13 @@ type Chip='quiet'|'force';
 type Chapter='prologue'|'intro'|'interrupt'|'implant'|'street'|'talk'|'door'|'heat'|'rewind'|'escape'|'review'|'protocol';
 type Choice={id:string;label:string;pick:()=>void};
 type Line={speaker:string;text:string;direction?:'remove-glasses'|'turn-off-recorder'};
-type Job=keyof CombatInput;
+type Job='left'|'right'|'jump'|'crouch'|'dash'|'attack'|'chrono'|'interact'|'throw';
 type Checkpoint={v:1;chip:Chip;chapter:'street'|'heat'|'escape'|'protocol';streetX:number;news:boolean;pack:boolean;ada:boolean;honesty:number;truth:boolean;combat:CombatState|null;elapsed:number};
 const KEY='judgement-day:cassette-1:v1';
 const W=384,H=216,dt=1000/60;
 const clamp=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
 const safe=(v:unknown,f:number)=>Number.isFinite(v)?Number(v):f;
-const keymap:Record<string,Job>={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',Space:'jump',KeyS:'crouch',ArrowDown:'crouch',ShiftLeft:'dash',ShiftRight:'dash',KeyQ:'dash',KeyJ:'attack',KeyK:'chrono',KeyE:'interact'};
+const keymap:Record<string,Job>={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',Space:'jump',KeyS:'crouch',ArrowDown:'crouch',ShiftLeft:'dash',ShiftRight:'dash',KeyQ:'throw',KeyJ:'attack',KeyK:'chrono',KeyE:'interact'};
 const names={prologue:'Пролог',intro:'Допрос',interrupt:'Допрос',implant:'Медкарта',street:'Гарантия',talk:'Воспоминание',door:'Служебный вход',heat:'Тепло',rewind:'Перемотка',escape:'Переулок',review:'Сверка',protocol:'Протокол'};
 const reduceQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const chapterClue='Лог термодатчика: 22:47';
@@ -49,7 +54,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  <div class="a1-overlay">
   <header class="a1-top" id="a1-top"><div class="a1-tape"><b>◉ REC</b> TAPE 01 <time id="a1-time">00:00</time></div><button type="button" id="a1-dossier" aria-expanded="false">TAB · ДЕЛО</button></header>
   <p id="a1-room" class="a1-room"></p><p id="a1-goal" class="a1-goal" role="status"></p>
-  <div id="a1-charge" class="a1-charge" hidden><span>ХРОНО</span><progress max="100" value="100" aria-label="Заряд Хроно"></progress></div>
+  <div id="a1-charge" class="a1-charge" hidden><span id="a1-charge-name">ХРОНО</span><progress max="100" value="100" aria-label="Заряд Хроно"></progress></div>
+  <p id="a1-hand" class="a1-hand" hidden></p>
   <p id="a1-cue" class="a1-cue" hidden><kbd>E</kbd> <span></span></p>
   <div id="a1-caption" class="a1-caption" hidden><p id="a1-caption-kicker"></p><p id="a1-caption-line"></p><button type="button" id="a1-caption-next">Пропустить · Enter</button></div>
   <section id="a1-dialog" class="a1-dialog" hidden aria-label="Реплика">
@@ -58,14 +64,18 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   </section>
   <div class="a1-touch" id="a1-touch" hidden>
    <div><button data-job="left" aria-label="Влево">◀</button><button data-job="right" aria-label="Вправо">▶</button><button data-job="crouch" aria-label="Присесть">▼</button></div>
-   <div><button data-job="jump" aria-label="Прыжок">↑</button><button data-job="dash" aria-label="Рывок">⇥</button><button data-job="attack" aria-label="Действие имплантом">J</button><button data-job="chrono" aria-label="Хроно">◷</button><button data-job="interact" aria-label="Взаимодействие">E</button></div>
+   <div><button data-job="jump" aria-label="Прыжок">↑</button><button data-job="dash" aria-label="Рывок">⇥</button><button data-job="attack" aria-label="Действие имплантом">J</button><button data-job="throw" aria-label="Бросить предмет">Q</button><button data-job="chrono" aria-label="Хроно">◷</button><button data-job="interact" aria-label="Взаимодействие">E</button></div>
   </div>
  </div>
  <section id="a1-paper" class="a1-paper" hidden role="dialog" aria-modal="true" aria-labelledby="a1-paper-title">
   <div class="a1-paper-top"><span>РАЙОН 09 / ДЕЛО МАРАТА К.</span><button id="a1-paper-close" type="button" aria-label="Закрыть дело">×</button></div>
   <h1 id="a1-paper-title"></h1><div id="a1-paper-content"></div><div id="a1-paper-buttons"></div>
  </section>`);
- const el=<T extends HTMLElement=HTMLElement>(id:string)=>game.querySelector<T>('#a1-'+id)!;
+ const nodes=new Map([...game.querySelectorAll<HTMLElement>('[id^="a1-"]')].map(node=>[node.id.slice(3),node]));
+ const el=<T extends HTMLElement=HTMLElement>(id:string)=>nodes.get(id) as T;
+ const setText=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value};
+ const setHidden=(node:HTMLElement,value:boolean)=>{if(node.hidden!==value)node.hidden=value};
+ const chargeBar=el('charge').querySelector('progress')!,cueText=el('cue').querySelector('span')!,cueKey=el('cue').querySelector('kbd')!;
  const c=el<HTMLCanvasElement>('screen').getContext('2d',{alpha:false})!,pc=el<HTMLCanvasElement>('portrait').getContext('2d')!;
  c.imageSmoothingEnabled=pc.imageSmoothingEnabled=false;
  let chapter:Chapter='prologue',tick=0,age=0,elapsed=0,beat=0;
@@ -77,14 +87,26 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  let memorySubject:'charm'|'backpack'='charm';
  let previous=performance.now(),acc=0;
  let lastShot='wide_room';
+ const exposure=createActOneExposure();
+ let chronoAt=-10000,chronoX=0,chronoY=0;
  const sound=new ActOneAudio(),aftermath=createActOneAftermath();let lastChrono=false,chronoBlend=0,lastStepBook=0,lastAmbience='',lastAmbienceTick=-10,idleSince=0,waterAt=-500,streetDir=0;
  
- let sources=new Map<string|number,Job>(),queued=new Set<Job>();
+ const sources=new Map<string|number,Job>(),queued=new Set<Job>();
+ // Held aliases remain independent (e.g. D + Right or touch + keyboard).
+ // The mouse chooses a point; J deliberately disregards a parked mouse.
+ let aimPoint:AimPoint|null=null,pointerLead=false,aimFromPoint=false,mouseReticle=false;
+ const aimKeys=new Set<string|number>(),pendingAimKeys=new Set<string|number>();
+ const audit=query.has('test')?[] as {type:string;x:number;y:number;id?:string;kind?:string;room:number;at:number;chrono:boolean}[]:null;
+ function setActionLead(j:Job,fromPoint:boolean){
+  if(j==='attack'||j==='throw')aimFromPoint=fromPoint;
+  if(j==='attack')pointerLead=fromPoint;
+ }
+ const heldUp=()=>aimKeys.size>0||pendingAimKeys.size>0;
  getPreference();sound.setMuted(muted);sound.setVolume(volume);
  function getPreference(){try{muted=localStorage.getItem(KEY+':mute')==='1';const v=localStorage.getItem(KEY+':volume');if(v!==null)volume=clamp(safe(Number(v),.82),0,1);reduced=reduceQuery.matches||localStorage.getItem(KEY+':reduce')==='1'}catch{}}
  reduceQuery.addEventListener('change',getPreference);
  const HELD=()=>Object.fromEntries([...sources.values(),...queued].map(j=>[j,true])) as Partial<CombatInput>;
- function clear(){sources.clear();queued.clear();jumpWas=false;acc=0}
+ function clear(){sources.clear();queued.clear();aimKeys.clear();pendingAimKeys.clear();aimPoint=null;aimFromPoint=pointerLead=mouseReticle=false;jumpWas=false;acc=0}
  function focus(){game.focus({preventScroll:true})}
  function patch(v:Checkpoint){
   chip=v.chip;x=clamp(safe(v.streetX,ACT1_STREET.start),12,ACT1_STREET.width-12);news=v.news===true;pack=v.pack===true;ada=v.ada===true;honesty=clamp(safe(v.honesty,0),0,5);truth=v.truth===true;
@@ -106,7 +128,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   current=[prompt];lineAt=0;choices=list;complete=null;dialogueKey='';jumpTo(kind);
  }
  function advance(){
-  if(lock)return;
+  if(lock||chapter==='rewind')return;
   if(chapter==='prologue'){startIntro();return}
   if(choices.length)return;
   if(chapter==='escape'){if(age>=210)startReview();return}
@@ -138,7 +160,11 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   ada=outcome.keyCard;
   show([...story.adaLines(branch),...(branch==='family'?story.interactionLines.familyEcho:[])],()=>{message('Ключ-карта у Марата. Служебный вход справа.');returnStreet()});
  }
- function roomStart(){resetActOneAftermath(aftermath);jumpTo('heat');store('heat');if(combat)message(COMBAT_ROOMS[combat.room].name,110)}
+ function roomStart(){
+  resetActOneAftermath(aftermath);resetActOneExposure(exposure);chronoAt=-10000;chronoBlend=0;
+  if(fxEvent==='rewind')fxEvent='';
+  jumpTo('heat');store('heat');if(combat)message(COMBAT_ROOMS[combat.room].name,80);
+ }
  type Hot={x:number;y:number;label:string;go:()=>void;alpha?:number};
  function streetHot():Hot|null{
   if(!ground)return null;
@@ -207,6 +233,14 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     const slider=document.createElement('input');slider.type='range';slider.min='0';slider.max='1';slider.step='.05';slider.value=String(volume);
     slider.setAttribute('aria-label','Громкость');slider.oninput=()=>{volume=Number(slider.value);sound.setVolume(volume);try{localStorage.setItem(KEY+':volume',String(volume))}catch{}};
     label.append(slider);p.append(label);
+    if(combat&&chapter==='heat'){
+     const guide=document.createElement('details');
+     const title=document.createElement('summary');title.textContent='Памятка: узел «Тепло»';guide.append(title);
+     ptext(guide,'ЛКМ — выпад к курсору. J — по направлению WASD или стрелок. Попал или отбил импульс — следующий удар готов сразу.');
+     ptext(guide,'ПКМ / K — удерживай для Хроно ×¼. Shift — подкат. На стене нажми прыжок повторно, чтобы оттолкнуться.');
+     ptext(guide,'E — открыть дверь или поднять предмет. Q — бросить. Дверь можно выбить ударом или подкатом, а поворотный вентиль открывается ударом.');
+     p.append(guide);
+    }
     if(combat&&chapter==='heat')button('Начать комнату заново',()=>{
      const board=el('paper-buttons');board.replaceChildren();
      ptext(board,'Только текущая попытка будет сброшена.');
@@ -257,30 +291,67 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    e.preventDefault();if(!e.repeat)advance();return;
   }
   const j=keymap[e.code];
-  if(j&&(chapter==='heat'||chapter==='street')){e.preventDefault();if(!e.repeat&&!sources.has(e.code))queued.add(j);sources.set(e.code,j)}
+  if(j&&(chapter==='heat'||chapter==='street')){
+   e.preventDefault();
+   if(!e.repeat&&!sources.has(e.code)){
+    queued.add(j);setActionLead(j,j==='throw'&&pointerLead);
+    if(e.code==='KeyW'||e.code==='ArrowUp'){aimKeys.add(e.code);pendingAimKeys.add(e.code)}
+   }
+   sources.set(e.code,j);
+  }
  };
  addEventListener('keydown',keyDown);
- addEventListener('keyup',e=>sources.delete(e.code));
+ addEventListener('keyup',e=>{sources.delete(e.code);aimKeys.delete(e.code)});
  addEventListener('blur',clear);
  document.addEventListener('visibilitychange',()=>{clear();previous=performance.now()});
+ const rememberPoint=(e:PointerEvent)=>{
+  const at=pointOnFrame(e.clientX,e.clientY,c.canvas.getBoundingClientRect());
+  if(at){aimPoint=at;pointerLead=true;mouseReticle=e.pointerType==='mouse'}
+ };
+ game.addEventListener('pointermove',e=>{
+  if(chapter==='heat'&&!lock&&e.pointerType==='mouse'&&!(e.target as Element).closest('button'))rememberPoint(e);
+ });
+ game.addEventListener('pointerleave',()=>{mouseReticle=false});
  game.addEventListener('pointerdown',e=>{
   void sound.unlock();
   if(lock||(e.target as Element).closest('button'))return;
   if(chapter==='heat'&&(e.button===0||e.button===2)){
+   if(e.pointerType==='mouse')return; // native mouse events below account for overlapping buttons
+   e.preventDefault(); // a tap must not also synthesize a second compatibility mouse attack
    const j=e.button===0?'attack':'chrono';
-   sources.set('mouse'+e.button,j);queued.add(j);focus();
+   rememberPoint(e);setActionLead(j,true);sources.set('world:'+e.pointerId+':'+e.button,j);queued.add(j);focus();
   }else if(e.button===0&&!choices.length){advance()}
  });
- addEventListener('pointerup',e=>sources.delete('mouse'+e.button));
- addEventListener('pointercancel',e=>{sources.delete(e.pointerId);sources.delete('mouse'+e.button)});
+ // Pointer Events report only the first down and final up when two mouse
+ // buttons overlap. Native mouse events carry each edge: RMB can stay held
+ // while the player repeatedly uses LMB to parry in Chrono.
+ game.addEventListener('mousedown',e=>{
+  if(chapter!=='heat'||lock||e.button!==0&&e.button!==2||(e.target as Element).closest('button'))return;
+  const j=e.button===0?'attack':'chrono';
+  const at=pointOnFrame(e.clientX,e.clientY,c.canvas.getBoundingClientRect());
+  if(at){aimPoint=at;pointerLead=mouseReticle=true}
+  setActionLead(j,true);sources.set('mouse'+e.button,j);queued.add(j);focus();
+ });
+ addEventListener('mouseup',e=>{
+  sources.delete('mouse'+e.button);
+  for(const k of sources.keys())if(typeof k==='string'&&k.startsWith('world:')&&k.endsWith(':'+e.button))sources.delete(k);
+ });
+ addEventListener('pointerup',e=>{sources.delete('world:'+e.pointerId+':'+e.button);if(e.pointerType==='mouse'&&e.buttons===0){sources.delete('mouse0');sources.delete('mouse2')}});
+ addEventListener('pointercancel',e=>{
+  sources.delete(e.pointerId);aimKeys.delete(e.pointerId);
+  for(const k of sources.keys())if(typeof k==='string'&&k.startsWith('world:'+e.pointerId+':'))sources.delete(k);
+  if(e.pointerType==='mouse'){sources.delete('mouse0');sources.delete('mouse2')}
+ });
  game.addEventListener('contextmenu',e=>{if(chapter==='heat')e.preventDefault()});
  for(const b of game.querySelectorAll<HTMLButtonElement>('[data-job]')){
   b.onpointerdown=e=>{
    if(lock||!['street','heat'].includes(chapter))return;
    e.preventDefault();const j=b.dataset.job as Job;
+   void sound.unlock();setActionLead(j,false);
+   if(j==='jump'){aimKeys.add(e.pointerId);pendingAimKeys.add(e.pointerId)}
    b.setPointerCapture(e.pointerId);sources.set(e.pointerId,j);queued.add(j);
   };
-  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>sources.delete(e.pointerId);
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{sources.delete(e.pointerId);aimKeys.delete(e.pointerId)};
  }
  function streetStep(i:Partial<CombatInput>){
   if(i.interact&&queued.has('interact')){streetHot()?.go();if(chapter!=='street')return}
@@ -296,23 +367,32 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  }
  function heatStep(i:Partial<CombatInput>){
   if(!combat)return;
+  if(i.attack||i.throw){
+   const p=combat.player;
+   const aim=aimFromPoint&&aimPoint?aimAtPoint(aimPoint,combatCameraX(combat),p.x,p.y,p.crouched,p.facing):
+    keyboardDirection(Number(!!i.right)-Number(!!i.left),Number(!!i.crouch)-Number(heldUp()),p.facing);
+   Object.assign(i,aim);
+  }
   const events=stepCombat(combat,i);
+  if(audit){for(const e of events){audit.push({...e,room:combat.room,at:tick,chrono:combat.chronoActive});if(audit.length>160)audit.shift()}}
   const room=COMBAT_ROOMS[combat.room];
-  for(const cue of stepActOneAftermath(aftermath,{room:combat.room,floor:room.floor,clockMs:tick*dt,worldClockMs:combat.worldTime*dt,events,reducedMotion:reduced,wallBounds:{left:0,right:room.width},platforms:room.platforms}))sound.play(cue);
+  for(const cue of stepActOneAftermath(aftermath,{room:combat.room,floor:room.floor,clockMs:tick*dt,worldClockMs:combat.worldTime*dt,chip:combat.chip,events,reducedMotion:reduced,wallBounds:{left:0,right:room.width},platforms:room.platforms}))sound.play(cue);
   playActOneAftermathAudio(sound,events);
+  const struck=events.some(e=>e.type==='hit');
   for(const e of events){
    switch(e.type){
     case 'dash':effect('dash');break;
     case 'panel':message('Питание снято. Дроны и камера отключены.');break;
-    case 'attack':effect(chip==='quiet'?'stun':'lethal');break;
+    case 'attack':if(!struck)effect(chip==='quiet'?'stun':'lethal');break;
     case 'hit':effect(chip==='quiet'?'stun':'lethal');break;
     case 'parry':effect('deflect');break;
     case 'evidence':effect('evidence');show(story.interactionLines.log,()=>jumpTo('heat'));return;
     case 'charm':memorySubject='charm';effect('memory');show([...story.interactionLines.charm,...story.interactionLines.flashback],()=>jumpTo('heat'));return;
     case 'slip':{
      effect('rewind');
-     const f=()=>{if(combat){retryCombat(combat);roomStart()}};
-     show(story.retryLines(Math.max(0,combatTotals(combat).slips-1)),f,'rewind');return;
+     const remarks=['Ещё раз.','Не этот кадр.','До двери.','С самого звука.','Здесь пропуск.','Вернёмся.'];
+     current=[{speaker:'Воронова',text:remarks[(combat.slips-1)%remarks.length]}];
+     choices=[];lineAt=0;complete=null;jumpTo('rewind');return;
     }
     case 'exit':
      if(advanceCombatRoom(combat)){
@@ -336,23 +416,33 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   else if(chapter==='street')streetStep(i);
   else if(chapter==='door'&&age>=180){effect('door');roomStart();}
   else if(chapter==='heat')heatStep(i);
+  else if(chapter==='rewind'&&age>=36&&combat){current=[];retryCombat(combat);roomStart()}
   else if(chapter==='escape'){if(age===180)effect('blast');if(age>=260)startReview()}
   const chrono=chapter==='heat'&&!!combat?.chronoActive;
   chronoBlend=clamp(chronoBlend+(chrono?.13:-.15),0,1);
-  if(chrono!==lastChrono){lastChrono=chrono;sound.setChrono(chrono);}
-  queued.clear();
+  if(chrono!==lastChrono){
+   if(chrono&&combat){chronoAt=tick;chronoX=combat.player.x;chronoY=combat.player.y-19}
+   lastChrono=chrono;sound.setChrono(chrono);
+  }
+  queued.clear();pendingAimKeys.clear();
  }
  function model(footX:number,footY:number,dir:1|-1,motion:number,isGround:boolean,airY:number,dash=0,attack=0,crouch=false,armed=false){
   let pose:HeavyPose='idle',frame=0;
   if(dash>0){pose='dash';frame=dash%2}
-  else if(attack>0){pose=attack>7?'windup':attack>3?'strike':'recover';frame=attack%3}
+  else if(attack>0){pose=attack>14?'windup':attack>=11?'strike':'recover';frame=attack%3}
   else if(!isGround){pose=airY<-.8?'rise':airY>.55?'fall':'apex';frame=(tick>>2)%2}
   else if(crouch){pose='anticipation';frame=0}
   else if(motion>20){pose='run';frame=Math.floor(motion/5)%8}
   else if(motion>0){pose='walk';frame=Math.floor(motion/4)%6}
   else if(!reduced&&(chapter==='door'&&age>58&&age<111||tick-idleSince>=300&&(tick-idleSince-300)%450<37))frame=3;
-  const params={pose,frame,age:tick,facing:dir,chip,armed,reduce:reduced};
+  const armAim=armed&&attack>0&&combat?{aimX:combat.player.attackX,aimY:combat.player.attackY}:{};
+  const params={pose,frame,age:tick,facing:dir,chip,armed,reduce:reduced,airborne:!isGround,...armAim};
   if(chapter==='street'||chapter==='escape'||(chapter==='talk'&&!combat))reflect(footX,footY,params);
+  if(chapter==='heat'&&combat){
+   const p=combat.player;
+   paintActOneGhosts(c,exposure,{x:p.x,y:p.y,cameraX:combatCameraX(combat),tick,chrono:combat.chronoActive,reducedMotion:reduced,
+    paint:(scratch,px,py)=>drawHeavyMarat(scratch,px,py,params)});
+  }
   drawHeavyMarat(c,footX,footY,params);
   if(chapter==='escape'&&age>=180){
    const warmth=actOneBlastWarmth((age-180)*dt,reduced);
@@ -383,7 +473,12 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const room=COMBAT_ROOMS[combat.room];
   if(room.camera&&!combat.panel?.disabled){
    const q=room.camera;
-   if(!reduced){c.save();c.globalAlpha=.22;c.fillStyle='#8c5455';c.beginPath();c.moveTo(q.x-camera,q.y);const beam=cameraFocusX(combat);c.lineTo(beam-camera-q.range,room.floor);c.lineTo(beam-camera+q.range,room.floor);c.closePath();c.fill();c.restore()}
+   const beam=cameraFocusX(combat)-camera;
+   if(!reduced){c.save();c.globalAlpha=.22;c.fillStyle='#8c5455';c.beginPath();c.moveTo(q.x-camera,q.y);c.lineTo(beam-q.range,room.floor);c.lineTo(beam+q.range,room.floor);c.closePath();c.fill();c.restore()}
+   else{
+    // The floor limits are functional stealth information, not a flashing FX.
+    for(const k of [-1,1]){const edge=beam+k*q.range;drawRect(c,'#b28287',edge,room.floor-4,1,3);drawRect(c,'#b28287',edge-(k>0?3:0),room.floor-2,4,1)}
+   }
    drawRect(c,'#494a55',q.x-camera-5,q.y,10,5);drawRect(c,'#d38070',q.x-camera-2,q.y+4,4,1);
   }
   const player=combat.player, radius=combatNoiseRadius(combat);
@@ -393,47 +488,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    drawRect(c,'#ceaf8c',player.x-camera-wave,player.y+1,5,1);
    drawRect(c,'#ceaf8c',player.x-camera+wave-4,player.y+1,5,1);c.restore();
   }
-  for(const e of combat.guards){
-   const ex=e.x-camera,ey=e.y,dir=e.facing;
-   if(e.mode!=='down'){
-    const range=e.kind==='warden'?126:e.kind==='marksman'?96:73;
-    const calm=e.mode==='patrol'||e.mode==='investigate';
-    if(calm){
-     c.save();c.globalAlpha=e.mode==='investigate'?.15:.065;
-     c.fillStyle=e.mode==='investigate'?'#dbc184':'#b4c5bd';
-     c.beginPath();c.moveTo(Math.round(ex+dir*6),Math.round(ey-24));
-     c.lineTo(Math.round(ex+dir*range),Math.round(ey-33));
-     c.lineTo(Math.round(ex+dir*range),Math.round(ey-4));c.closePath();c.fill();c.restore();
-    }
-    if(e.kind==='warden'&&e.mode==='windup'){
-     const ax=ex+dir*10,ay=ey-24,bx=e.targetX-camera,by=e.targetY,steps=Math.min(150,Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)/2)));
-     for(let q=0;q<steps;q++)if(q%2===0)drawRect(c,'#d46561',ax+(bx-ax)*q/steps,ay+(by-ay)*q/steps,1,1);
-    }
-   }
-   if(ex< -30||ex>W+30)continue;
-   const ward=e.kind==='warden',down=e.mode==='down';
-   if(down){drawRect(c,'#151a23',ex-11,ey-4,22,4);drawRect(c,'#525563',ex-9,ey-4,15,2);drawRect(c,'#795d5a',ex+8,ey-3,4,2);continue}
-   const posture=e.mode==='windup'||e.mode==='alert';
-   const gait=reduced||posture?0:(Math.floor(tick/8)%3)-1;
-   const h=ward?42:32;
-   drawRect(c,'#0c1118',ex-8,ey-h+8,16,h-12);
-   drawRect(c,ward?'#46515c':'#303948',ex-7,ey-h+9,14,h-21);
-   drawRect(c,ward?'#626674':'#495563',ex-5,ey-h+9,10,3);
-   drawRect(c,'#171a21',ex-6,ey-h,12,10);
-   drawRect(c,'#68606a',ex-3,ey-h+2,8,5);
-   drawRect(c,posture?'#e89c7e':'#9388a1',ex+dir*3,ey-h+4,3,1);
-   drawRect(c,'#2b3341',ex-7+gait,ey-12,5,10);drawRect(c,'#36373f',ex+2-gait,ey-12,5,10);
-   drawRect(c,'#12171e',ex-8+gait,ey-3,7,3);drawRect(c,'#161922',ex+1-gait,ey-3,8,3);
-   if(ward){
-    drawRect(c,e.mode==='recovery'&&!e.plateSpent?'#ffb87d':'#8b4b51',ex-dir*7-2,ey-h+13,3,7);
-    for(let n=0;n<e.hp;n++)drawRect(c,'#ba6e64',ex-6+n*7,ey-h-9,5,2);
-   }
-   if(posture)drawRect(c,'#535762',ex+dir*7-3,ey-h+14,7,4);
-   if(posture||e.mode==='investigate'){
-    c.font='bold 9px monospace';c.fillStyle=posture?'#ff986d':'#ebc176';c.fillText(posture?'!':'?',Math.round(ex)-2,Math.round(ey-h-4));
-   }
-  }
-  for(const q of combat.projectiles)drawRect(c,q.reflected?'#b6e7dc':'#eeb47a',q.x-camera-2,q.y-1,5,2);
+  for(const g of combat.guards)paintGuard(c,g,camera,combat.worldTime,reduced);
+  for(const q of combat.projectiles)paintActOneTracer(c,{x:q.x-camera,y:q.y,vx:q.vx,vy:q.vy,reflected:q.reflected,chrono:combat.chronoActive,reducedMotion:reduced});
  }
  function drawWorld(){
   let hot:Hot|null=null,camera=0;
@@ -475,11 +531,13 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    camera=Math.floor(clamp(p.x-150,0,room.width-W));
    const [dx,dy]=actOneAftermathShake(aftermath,reduced);
    if(dx||dy)drawRect(c,'#07090e',0,0,W,H);
-   c.save();c.translate(dx,dy);paintActOneRoom(c,combat.room,room,camera,tick,reduced);
+   c.save();c.translate(dx,dy);paintActOneRoom(c,combat.room,room,camera,combat.worldTime,reduced);
+   paintCombatEnvironment(c,combat,camera,reduced);
    paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,pass:'back'});
-   paintActOneDrones(c,combat.drones,combat.panel,camera,tick,reduced);
+   paintActOneDrones(c,combat.drones,combat.panel,camera,combat.worldTime,reduced);
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
+   paintCombatEnvironmentFront(c,combat,camera,reduced);
    paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,pass:'front',
     hero:{x:p.x,y:p.y,paint:(scratch,fx,fy)=>drawHeavyMarat(scratch,fx,fy,livePose)}});
    c.restore();
@@ -489,17 +547,19 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    if(object){
     hot={x:object.x,y:object.y-17,label:object.id==='evidence'?'Прочесть лог':'Осмотреть брелок',go:()=>{}};
    }else if(action==='hack'&&combat.panel){
-    hot={x:combat.panel.x,y:combat.panel.y-20,label:'Удерживай E: отключить охрану',go:()=>{}};
+    hot={x:combat.panel.x,y:combat.panel.y-20,label:'Отключить охрану · удерживать',go:()=>{}};
    }else if(action==='descend'){
     hot={x:room.exitX,y:p.y-40,label:'Спуститься к выходу',go:()=>{}};
    }else if(action==='exit'||action==='locked'){
     hot={x:room.exitX,y:141,label:action==='locked'?'Проверить закрытую дверь':'Открыть выход',go:()=>{}};
    }
    else{
-    const h=combatHints(combat).find(item=>Math.abs(p.x-item.x)<110);
+    const prompt=environmentPrompt(combat);
+    if(prompt)hot={...prompt,go:()=>{}};
+    const h=(!hot||prompt?.label.startsWith('[Q]'))&&combatHints(combat).find(item=>Math.abs(p.x-item.x)<110);
     if(h){
      const ax=h.x;
-     if(Math.abs(p.x-ax)<108)hot={x:ax,y:h.y,label:h.text,go:()=>{},alpha:h.alpha};
+     if(Math.abs(p.x-ax)<108)hot={x:ax,y:h.id==='dash'?h.y-14:h.y,label:h.text,go:()=>{},alpha:h.alpha};
     }
    }
   }else{
@@ -525,22 +585,44 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    }
   }
   const cueTag=fxEvent==='door'?'rec':fxEvent;
-  paintActOneFx(c,{clockMs:tick*dt,cue:isActOneFxCue(cueTag)?cueTag:undefined,elapsedMs:(tick-fxAt)*dt,chrono:!!combat?.chronoActive&&chapter==='heat',chronoBlend:chapter==='heat'?chronoBlend:0,reducedMotion:reduced,memorySubject,x:(combat?.player.x??x)-camera,y:combat?.player.y??y,facing:combat?.player.facing??facing});
+  const chronoMs=(tick-chronoAt)*dt;
+  paintActOneFx(c,{suppressCombatOverlay:chapter==='heat',chronoStart:chapter==='heat'&&chronoMs>=0&&chronoMs<320?{elapsedMs:chronoMs,x:chronoX-camera,y:chronoY}:undefined,clockMs:tick*dt,cue:isActOneFxCue(cueTag)?cueTag:undefined,elapsedMs:(tick-fxAt)*dt,chrono:!!combat?.chronoActive&&chapter==='heat',chronoBlend:chapter==='heat'?chronoBlend:0,reducedMotion:reduced,memorySubject,x:(combat?.player.x??x)-camera,y:combat?.player.y??y,facing:combat?.player.facing??facing});
+  const sight=chapter==='heat'&&!lock&&mouseReticle&&pointerLead&&!!aimPoint&&aimPoint.x>=5&&aimPoint.x<W-5&&aimPoint.y>=5&&aimPoint.y<H-5;
+  game.classList.toggle('a1-sighted',sight);
+  if(sight&&aimPoint){
+   // Native pixel sight, drawn after grading so it remains legible on either tint.
+   const u=Math.round(aimPoint.x),v=Math.round(aimPoint.y),color=chip==='quiet'?'#adf0ea':'#ffd0a8';
+   for(const [dx,dy,w,h] of [[-4,0,2,1],[3,0,2,1],[0,-4,1,2],[0,3,1,2]]){
+    drawRect(c,'#0d142399',u+dx-1,v+dy-1,w+2,h+2);drawRect(c,color,u+dx,v+dy,w,h);
+   }
+  }
   const cue=el('cue');cue.hidden=!hot||chapter==='talk'||lock;
   if(hot&&!cue.hidden){
+   if(chapter==='heat'&&combat&&Math.abs(hot.x-combat.player.x)<48){
+    const foot=combat.player.y;
+    if(hot.y>foot-44&&hot.y<=foot+6)hot={...hot,y:foot-47};
+   }
    cue.style.opacity=String(hot.alpha??1);cue.style.left=clamp((hot.x-camera)/W*100,13,87)+'%';cue.style.top=(hot.y/H*100)+'%';
-   cue.querySelector('span')!.textContent=hot.label;
-   const tag=cue.querySelector('kbd')!;const hint=hot.label.match(/^\[([^\]]+)\]\s*(.*)$/);
-   tag.textContent=hint?.[1]??'E';if(hint)cue.querySelector('span')!.textContent=hint[2];
+   const hint=hot.label.match(/^\[([^\]]+)\]\s*(.*)$/);
+   setText(cueKey,hint?.[1]??'E');setText(cueText,hint?.[2]??hot.label);
   }
  }
  function refresh(){
   const label=chapter==='heat'&&combat?COMBAT_ROOMS[combat.room].name:names[chapter];
-  el('room').textContent=label;el('room').hidden=chapter==='door';el('top').hidden=chapter==='door';
-  const seconds=Math.floor(elapsed/60);el('time').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
-  el('goal').hidden=tick>=noticeUntil||lock;el('goal').textContent=notice;
-  el('touch').hidden=(chapter!=='street'&&chapter!=='heat')||lock;
-  el('charge').hidden=chapter!=='heat'||!combat||lock;el('charge').querySelector('progress')!.value=combat?.charge??0;
+  const heat=chapter==='heat'&&!!combat&&!lock;
+  game.classList.toggle('a1-in-combat',heat);game.classList.toggle('a1-rewind',chapter==='rewind');
+  setText(el('room'),label);setHidden(el('room'),chapter==='door');setHidden(el('top'),chapter==='door');
+  const seconds=Math.floor(elapsed/60);setText(el('time'),String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0'));
+  setHidden(el('goal'),tick>=noticeUntil||lock);setText(el('goal'),notice);
+  setHidden(el('touch'),(chapter!=='street'&&chapter!=='heat')||lock);
+  setHidden(el('charge'),!heat);
+  const level=combat?.charge??0;if(chargeBar.value!==level)chargeBar.value=level;
+  const active=heat&&!!combat?.chronoActive;
+  el('charge').classList.toggle('is-active',active);el('charge').classList.toggle('pulse',active&&!reduced);
+  setText(el('charge-name'),active?'ХРОНО ×¼':'ХРОНО');
+  const carried=combat?.env?.props.find(p=>p.id===combat?.env?.held);
+  setHidden(el('hand'),!heat||!carried);
+  if(carried)setText(el('hand'),'[Q] '+({bottle:'БУТЫЛКА',wrench:'КЛЮЧ',pipe:'ТРУБА'}[carried.kind]));
   const caption=el('caption');caption.hidden=chapter!=='prologue'&&chapter!=='escape';
   el('caption-next').hidden=chapter==='escape'&&age<210;
   if(!caption.hidden){el('caption-kicker').textContent=chapter==='prologue'?'JUDGEMENT DAY / КАССЕТА I':'ХРОНОЛОГИЯ / ПОСЛЕ ВЫХОДА';el('caption-line').textContent=chapter==='prologue'?story.prologueCaptions[beat]:age>=180?'Узел «Тепло» остался за спиной.':''}
@@ -552,7 +634,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     dialogueKey=key;el('speaker').textContent=item.speaker;el('line').textContent=item.text;
     const elChoices=el('choices');elChoices.replaceChildren();
     choices.forEach((a,i)=>button((i+1)+' · '+a.label,()=>choose(a.id),elChoices,'a1-choice-'+a.id));
-    el('next').hidden=choices.length>0;
+    el('next').hidden=choices.length>0||chapter==='rewind';
    }
    if(chapter==='interrupt')el('speaker').textContent=item.speaker+' · '+Math.max(1,Math.ceil((story.interruptWindowMs-age*dt)/1000))+' с';
    portrait.hidden=chapter!=='talk'||!['Ада','Марат'].includes(item.speaker);
@@ -568,6 +650,6 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(amb!==lastAmbience||tick-lastAmbienceTick>=6){lastAmbience=amb;lastAmbienceTick=tick;sound.setAmbience({lamp,drone:drone ? .46 : 0,clockMs:tick*dt,paused:lock||document.hidden})}
   drawWorld();refresh();requestAnimationFrame(loop);
  }
- if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,honesty,truth,combat,lock,stat:statOf(),shot:lastShot,effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});
+ if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,honesty,truth,combat,lock,stat:statOf(),shot:lastShot,events:audit?.slice(),effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});
  focus();requestAnimationFrame(loop);
 }

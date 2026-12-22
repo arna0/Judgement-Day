@@ -9,12 +9,14 @@ export type ActOneEffectEvent = {
   kind?: string;
   method?: string;
   facing?: number;
+  dx?:number;
+  dy?:number;
 };
 type Platform = { x: number; y: number; w: number };
 type Brush = CanvasRenderingContext2D;
 type Tone = 'caramel'|'ice'|'steam'|'rust'|'brass';
-type ImpactKind = 'tell'|'drone-tell'|'shot'|'drone-shot'|'parry'|'emp'|'blast'|'panel'|'block';
-type Impact = { kind:ImpactKind;x:number;y:number;facing:1|-1;born:number;worldBorn:number;id?:string };
+type ImpactKind = 'tell'|'drone-tell'|'shot'|'drone-shot'|'parry'|'emp'|'blast'|'panel'|'block'|'cut'|'slash'|'surge'|'clash'|'breach';
+type Impact = { kind:ImpactKind;x:number;y:number;facing:1|-1;dx:number;dy:number;born:number;worldBorn:number;id?:string };
 type Stain = { x:number;y:number;w:number;h:number;tone:Tone;dark:boolean };
 type Spark = { x:number;y:number;vx:number;vy:number;life:number;total:number;tone:Tone;length:number;gravity:number };
 type Case = { x:number;y:number;vx:number;vy:number;r:number;rest:boolean;bounces:number;ring:boolean;born:number };
@@ -33,7 +35,7 @@ export type ActOneAftermath = {
   shocks:Charge[];
 };
 export type ActOneAftermathStep = {
-  room:number; floor:number; clockMs:number; worldClockMs?:number;
+  room:number; floor:number; clockMs:number; worldClockMs?:number; chip?:'quiet'|'force';
   events?:readonly ActOneEffectEvent[]; platforms?:readonly Platform[];
   paused?:boolean; reducedMotion?:boolean;
   wallBounds?:{left:number;right:number};
@@ -65,8 +67,9 @@ export function resetActOneAftermath(s:ActOneAftermath):void {
   Object.assign(s,createActOneAftermath());
 }
 function impact(s:ActOneAftermath,e:ActOneEffectEvent,kind:ImpactKind){
-  const d=e.facing===-1?-1:1;
-  put(s,'impacts',{kind,x:e.x,y:e.y,born:s.timeMs,worldBorn:s.worldMs,facing:d,id:e.id});
+  const x=Number.isFinite(e.dx)?e.dx!:(e.facing===-1?-1:1),y=Number.isFinite(e.dy)?e.dy!:0;
+  const l=Math.hypot(x,y)||1,d=x<0?-1:1;
+  put(s,'impacts',{kind,x:e.x,y:e.y,born:s.timeMs,worldBorn:s.worldMs,facing:d,dx:x/l,dy:y/l,id:e.id});
 }
 function clearWarning(s:ActOneAftermath,e:ActOneEffectEvent,kind:ImpactKind){
   for(let i=s.impacts.length-1;i>=0;i--)if(s.impacts[i].kind===kind&&s.impacts[i].id===e.id)s.impacts.splice(i,1);
@@ -100,10 +103,20 @@ function shock(s:ActOneAftermath,e:ActOneEffectEvent){
   if(old){old.since=s.timeMs;old.x=e.x;old.y=e.y;return;}
   put(s,'shocks',{x:e.x,y:e.y,since:s.timeMs,id:e.id});
 }
-function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean){
+function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean,chip:'quiet'|'force'){
   if(![e.x,e.y].every(Number.isFinite))return;
   const seed=++s.serial,d=e.facing===-1?-1:1,method=e.method??e.kind;
   switch(e.type){
+    case 'attack':
+      for(let i=s.impacts.length-1;i>=0;i--)if(s.impacts[i].kind==='slash'||s.impacts[i].kind==='surge')s.impacts.splice(i,1);
+      impact(s,e,chip==='force'?'slash':'surge');return;
+    case 'clash': impact(s,e,'clash');if(!reduce)dust(s,e,12,'brass',seed,5.7);return;
+    case 'door-breach': case 'door-impact':
+      impact(s,e,'breach');if(!reduce)dust(s,e,e.type==='door-breach'?11:6,'brass',seed,4.8);return;
+    case 'prop-hit': case 'prop-break':
+      impact(s,e,'block');if(!reduce)dust(s,e,7,e.type==='prop-hit'?'brass':'ice',seed,3.5);return;
+    case 'wall-jump': case 'wall-slide':
+      if(!reduce)dust(s,e,e.type==='wall-jump'?5:2,'brass',seed,2.1);return;
     case 'tell': case 'drone-tell':
       clearWarning(s,e,e.type);impact(s,e,e.type);return;
     case 'shot': case 'drone-shot':
@@ -118,7 +131,7 @@ function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean){
     case 'block':
       if(e.id!=='door'){impact(s,e,'block');if(!reduce)dust(s,e,5,'brass',seed,3.8);}return;
     case 'hit':
-      if(e.kind==='kill'){markBlood(s,e,seed);if(!reduce)dust(s,e,10,'rust',seed,4.8);}
+      if(e.kind==='kill'){impact(s,e,'cut');markBlood(s,e,seed);if(!reduce)dust(s,e,10,'rust',seed,4.8);}
       else if(e.kind==='ko'||e.kind==='wound'){impact(s,e,'emp');if(e.kind==='ko')shock(s,e);if(!reduce)dust(s,e,9,'ice',seed,4.2);}
       else if(e.kind==='plate'){impact(s,e,'block');if(!reduce)dust(s,e,6,'brass',seed,3.8);}
       return;
@@ -135,7 +148,7 @@ function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean){
       if(!reduce)dust(s,e,9,'steam',seed,2.3);return;
   }
 }
-const lengths:Record<ImpactKind,number>={tell:310,'drone-tell':408,shot:133,'drone-shot':132,parry:222,emp:165,blast:1480,panel:590,block:116};
+const lengths:Record<ImpactKind,number>={cut:145,slash:174,surge:168,clash:218,breach:146,tell:355,'drone-tell':408,shot:133,'drone-shot':132,parry:222,emp:165,blast:1480,panel:590,block:116};
 const ageOf=(s:ActOneAftermath,v:Impact)=>v.kind==='tell'||v.kind==='drone-tell'?s.worldMs-v.worldBorn:s.timeMs-v.born;
 /** Pass the same unscaled millisecond clock every time. World clock is optional and only sustains telegraphs in Chrono. */
 export function stepActOneAftermath(s:ActOneAftermath,o:ActOneAftermathStep):readonly ActOneFxCue[]{
@@ -144,19 +157,21 @@ export function stepActOneAftermath(s:ActOneAftermath,o:ActOneAftermathStep):rea
   const dt=s.lastClock===null?0:clamp(o.clockMs-s.lastClock,0,65);
   s.lastClock=o.clockMs;s.floor=Number.isFinite(o.floor)?o.floor:184;
   if(o.paused)return [];
+  const oldWorld=s.worldMs;
   s.worldMs=Number.isFinite(o.worldClockMs)?o.worldClockMs!:s.worldMs+dt;
+  const worldDt=clamp(s.worldMs-oldWorld,0,dt);
   s.timeMs+=dt;
   const lo=o.wallBounds?.left??0,hi=o.wallBounds?.right??1600;
   const notes:ActOneFxCue[]=[];
   for(let k=s.sparks.length-1;k>=0;k--){
-    const p=s.sparks[k],f=dt*.06;p.life-=dt;
+    const p=s.sparks[k],f=worldDt*.06;p.life-=worldDt;
     if(p.life<=0){s.sparks.splice(k,1);continue;}
     p.x+=p.vx*f;p.vy+=p.gravity*f;p.y+=p.vy*f;
     if(p.y>=s.floor-1){p.y=s.floor-1;p.vy*=-.27;p.vx*=.78;}
   }
   for(const p of s.casings){
     if(p.rest)continue;
-    let ticks=dt*.06;
+    let ticks=worldDt*.06;
     while(ticks>0){
       const f=Math.min(1,ticks),last=p.y;ticks-=f;p.r+=p.vx*f*.38;
       p.vy+=G*f;p.y+=p.vy*f;p.x+=p.vx*f;
@@ -172,7 +187,7 @@ export function stepActOneAftermath(s:ActOneAftermath,o:ActOneAftermathStep):rea
   }
   for(let i=s.impacts.length-1;i>=0;i--)if(ageOf(s,s.impacts[i])>=lengths[s.impacts[i].kind])s.impacts.splice(i,1);
   for(let i=s.shocks.length-1;i>=0;i--)if(s.timeMs-s.shocks[i].since>=2000)s.shocks.splice(i,1);
-  for(const e of o.events??[])spawn(s,e,!!o.reducedMotion);
+  for(const e of o.events??[])spawn(s,e,!!o.reducedMotion,o.chip??'quiet');
   return notes.length>1?notes.slice(0,1):notes;
 }
 
@@ -204,7 +219,7 @@ type Flash = { rgb:string;x:number;y:number;gain:number;range:number };
 function flash(s:ActOneAftermath,v:Impact,reduce:boolean):Flash|null {
   const a=ageOf(s,v);if(a<0)return null;
   const k=v.kind;
-  if(k==='tell'||k==='drone-tell'||k==='panel')return null;
+  if(k==='tell'||k==='drone-tell'||k==='panel'||k==='slash'||k==='surge')return null;
   const duration=k==='blast'?58:k==='parry'?55:k==='shot'||k==='drone-shot'?47:38;
   if(a>=duration)return null;
   const cold=k==='emp'||k==='parry'||k==='drone-shot';
@@ -252,7 +267,39 @@ function lightHero(c:Brush,hero:NonNullable<ActOneAftermathPaint['hero']>,camera
   c.globalCompositeOperation='lighter';c.drawImage(paper,Math.floor(hero.x-camera)-ox,Math.floor(hero.y)-oy);
   c.globalCompositeOperation='source-over';
 }
-function paintImpact(c:Brush,v:Impact,age:number,a:number,camera:number,reduce:boolean){
+const warmSwipe=['#943444','#ec5b47','#ffa65d','#ffe4b0'];
+const blueSwipe=['#455092','#3b9fbb','#59e5ed','#e0fff0'];
+/** Project a compact light shape onto the attack axis, snapping to the native grid. */
+function strikeCel(c:Brush,v:Impact,x:number,y:number,age:number,a:number,reduce:boolean){
+  const t=frac(age/lengths[v.kind]),d=v.dx,n=v.dy;
+  const opacity=a*(1-t*t)*(reduce?.64:1),ic=v.kind==='slash'?warmSwipe:blueSwipe;
+  const path=(ink:string,alpha:number,u:number,w:number,U:number,Y:number)=>{
+    stroke(c,ink,opacity*alpha,x+d*u-n*w,y+n*u+d*w,d*(U-u)-n*(Y-w),n*(U-u)+d*(Y-w));
+  };
+  if(reduce){path(ic[2],.8,6,0,22,0);return;}
+  if(v.kind==='slash'){
+    const growth=Math.max(.30,Math.min(1,age/46)),r=23+(1-(1-t)**2)*12;
+    const end=-1.03+2.32*growth,start=end-(1.42-.85*t);
+    for(let j=0;j<31;j++){
+      const k=j/30,phi=start+(end-start)*k,rad=(r-(1-k)*8),width=.35+5*Math.sin(k*Math.PI);
+      const u=5+rad*Math.cos(phi),w=rad*Math.sin(phi);
+      path(ic[0],.82,u-1.9,w,u-width-1,w);
+      path(ic[1],.95,u,w,u-width,w);
+      if(k>.24)path(ic[2],1,u+.5,w,u-width*.32,w);
+      if(k>.65)path(ic[3],.93,u+.65,w,u+.1,w);
+    }
+    if(t>.14){path(ic[1],.64,36,2,41,0);path(ic[2],.56,25,-21,29,-25);}
+  }else{
+    const l=11+Math.min(1,age/42)*25;
+    const beam=[[.13,2],[.35,-2],[.48,2],[.68,-4],[.77,-1],[1.04,-2]];
+    for(let j=1;j<beam.length;j++){const [u,w]=beam[j-1],[U,Y]=beam[j];
+      path(ic[0],.85,u*l-1,w+2,U*l-1,Y+2);path(ic[1],.97,u*l,w+1,U*l,Y+1);path(ic[3],.98,u*l,w,U*l,Y);
+    }
+    path(ic[2],.90,l*.37,0,l*.55,5);path(ic[2],.74,l*.55,5,l*.78,3);
+    path(ic[1],.73,l*.52,-1,l*.61,-7);path(ic[2],.91,l*.61,-7,l*.75,-8);
+  }
+}
+function paintImpact(c:Brush,v:Impact,age:number,a:number,camera:number,reduce:boolean,hero?:ActOneAftermathPaint['hero']){
   if(age<0)return;
   const x=v.x-camera,y=v.y,d=v.facing;
   if(x< -60||x>W+60)return;
@@ -269,12 +316,20 @@ function paintImpact(c:Brush,v:Impact,age:number,a:number,camera:number,reduce:b
         if(!reduce){stroke(c,color[warm?'caramel':'ice'],e*.8,x,y,d*5,-4);stroke(c,color[warm?'caramel':'ice'],e*.72,x,y,d*5,3);}}
       return;
     }
-    case 'parry': {
-      const f=1-frac(age/lengths.parry);
+    case 'parry': case 'clash': {
+      const f=1-frac(age/lengths[v.kind]);
       if(reduce){dot(c,'#e0e9ec',f*a*.55,x-2,y,5,1);dot(c,'#e0e9ec',f*a*.55,x,y-2,1,5);return;}
       if(age<55){dot(c,'#fff0e4',a*f*.95,x-4,y-1,9,3);dot(c,'#fff0e4',a*f*.89,x-1,y-4,3,9);split(c,a*f*.20,x,y);}
-      ring(c,'#94e6e8',a*f*.65,x,y,4+Math.floor(age*.074));
+      ring(c,v.kind==='clash'?'#ffc784':'#94e6e8',a*f*.65,x,y,4+Math.floor(age*.074));
       if(age>31)ring(c,'#8c78a9',a*f*.37,x,y,Math.max(2,Math.floor(age*.052)));
+      return;
+    }
+    case 'surge': case 'slash':
+      strikeCel(c,v,hero?hero.x-camera:x,hero?hero.y-18:y-18,age,a,reduce);return;
+    case 'cut': case 'breach': {
+      const t=age/lengths[v.kind],f=(1-t)*a;
+      if(t<.4)dot(c,v.kind==='cut'?'#ffe2ac':'#d6c2aa',f*.72,x-2,y-1,5,2);
+      if(!reduce)stroke(c,'#e89069',f*.69,x+v.dx*3,y+v.dy*3,v.dx*13*t,v.dy*13*t);
       return;
     }
     case 'emp': case 'block': {
@@ -335,7 +390,7 @@ export function paintActOneAftermath(c:Brush,s:ActOneAftermath,o:ActOneAftermath
     }else{
       if(lights.length&&o.hero)lightHero(c,o.hero,camera,lights,a);
       paintShocks(c,s,o,a);
-      for(const v of s.impacts)paintImpact(c,v,ageOf(s,v),a,camera,reduce);
+      for(const v of s.impacts)paintImpact(c,v,ageOf(s,v),a,camera,reduce,o.hero);
       if(!reduce)for(const p of s.sparks){
         const x=p.x-camera,y=p.y,fade=frac(p.life/p.total);
         dot(c,color[p.tone],a*fade*(p.tone==='steam'?.43:.84),x,y,p.length,1);
@@ -345,10 +400,16 @@ export function paintActOneAftermath(c:Brush,s:ActOneAftermath,o:ActOneAftermath
 }
 export function actOneAftermathShake(s:ActOneAftermath,reduce=false):readonly [number,number]{
   if(reduce)return [0,0];
-  const v=s.impacts.find(p=>p.kind==='blast'&&s.timeMs-p.born<54);
-  if(!v)return [0,0];
-  const n=Math.floor((s.timeMs-v.born)/17);
-  return n===0?[2,1]:n===1?[-2,0]:[1,-1];
+  let dx=0,dy=0,weight=0;
+  for(let i=s.impacts.length-1;i>=0;i--){
+    const v=s.impacts[i],age=s.timeMs-v.born;
+    const peak=v.kind==='parry'||v.kind==='clash'?3:v.kind==='cut'||v.kind==='emp'||v.kind==='blast'||v.kind==='breach'?2:v.kind==='block'||v.kind==='shot'?1:0;
+    if(!peak||age<0||age>=54)continue;
+    const drive=peak*(1-age/55);if(drive<=weight)continue;
+    weight=drive;const value=age<17?drive:age<35?-drive:drive*.72;
+    dx=Math.round(v.dx*value)||0;dy=Math.round(v.dy*value)||0;
+  }
+  return [dx,dy];
 }
 /** Sloping rain only occasionally contacts the exposed shoulders; no particle array, no full-frame shimmer. */
 export function paintActOneRainContact(c:Brush,o:{clockMs:number;x:number;y:number;uncovered?:boolean;reducedMotion?:boolean}):void{
@@ -370,6 +431,15 @@ export function playActOneAftermathAudio(audio:Pick<ActOneAudio,'play'>,events:r
     let cue:ActOneFxCue|undefined;
     const method=e.method??e.kind;
     switch(e.type){
+      case 'clash':cue='clash';break;
+      case 'door-breach':cue='door-tear';break;
+      case 'door-impact':cue='door-thud';break;
+      case 'door-open':cue='latch';break;
+      case 'prop-pickup':cue='prop-lift';break;
+      case 'prop-throw':cue='prop-spin';break;
+      case 'prop-hit':cue='prop-clang';break;
+      case 'prop-break':cue='prop-break';break;
+      case 'wall-jump':cue='boot-scrape';break;
       case 'step': cue='foot-heat';break;
       case 'brake': case 'land': cue='land-heat';break;
       case 'tell': cue='shot-tell';break;

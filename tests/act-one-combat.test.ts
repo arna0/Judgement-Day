@@ -18,9 +18,9 @@ test('six-tick jump buffer, five-tick coyote, quiet cover movement, one-way drop
  ticks(s,2);assert.ok(p.vy<0);const plank=COMBAT_ROOMS[0].platforms[0];p.x=plank.x+8;p.y=plank.y;p.vy=0;p.grounded=true;
  stepCombat(s,{});stepCombat(s,{crouch:true,jump:true});assert.ok(p.y>plank.y);ticks(s,50);assert.equal(p.y,184);
 });
-test('11 ticks of dash with held-input lock and 30% world clock but normal player',()=>{
+test('12 ticks of dash with held-input lock and 25% world clock but normal player',()=>{
  const a=createCombat('quiet'),b=createCombat('quiet');const e=ticks(a,20,{right:true,dash:true,chrono:true});ticks(b,20,{right:true,dash:true});
- assert.equal(e.filter(v=>v.type==='dash').length,1);assert.ok(Math.abs(a.worldTime/b.worldTime-.3)<1e-8);assert.equal(a.player.x,b.player.x);assert.ok(a.charge<100);
+ assert.equal(e.filter(v=>v.type==='dash').length,1);assert.ok(Math.abs(a.worldTime/b.worldTime-.25)<1e-8);assert.equal(a.player.x,b.player.x);assert.ok(a.charge<100);
  ticks(a,700);assert.equal(a.charge,100);
 });
 test('first guard accepts quiet back strike or force stroke; only cleared rooms survive a slip',()=>{
@@ -31,7 +31,7 @@ test('first guard accepts quiet back strike or force stroke; only cleared rooms 
   retryCombat(s);assert.equal(s.room,1);assert.equal(combatTotals(s).slips,1);assert.equal(combatTotals(s)[chip==='quiet'?'knockouts':'kills'],1);assert.ok(s.guards.every(q=>q.mode!=='down'));
  }
 });
-test('snapping a shot back requires active chrono AND a timed attack, uses chip outcome',()=>{
+test('chrono extends a timed return; a reflected pulse honors the chip outcome',()=>{
  const s=createCombat('quiet');s.player.x=105;const g=s.guards[0];g.x=150;g.facing=-1;g.homeX=150;
  s.projectiles.push({id:1,owner:g.id,x:125,y:170,vx:-2.6,vy:0,ttl:100,reflected:false});
  const e=[...stepCombat(s,{attack:true,chrono:true}),...ticks(s,13,{chrono:true})];assert.ok(e.some(v=>v.type==='parry'));ticks(s,65);assert.equal(g.mode,'down');assert.equal(combatTotals(s).knockouts,1);
@@ -46,27 +46,32 @@ test('a crouched operative is hidden inside a shelter; lingering in the open tri
  assert.ok(s.guards.every(g=>g.alert===0));assert.equal(s.cameraHeat,0);
  s.player.x=243;s.player.vx=0;s.player.y=184;ticks(s,50);assert.ok(s.cameraAlarm);assert.ok(s.guards.some(g=>g.alert>=75));
 });
-test('immunity lasts precisely eleven simulation ticks; a held dash cannot retrigger',()=>{
+test('immunity lasts exactly twelve ticks; a held dash cannot retrigger',()=>{
  const s=createCombat('quiet');s.player.x=35;const p=s.player;
- for(let n=0;n<12;n++){
-  s.projectiles.push({id:n+1,owner:'sensor',x:p.x+(n<11?5.75:2),y:p.y-18,vx:0,vy:0,ttl:1.99,reflected:false});
-  stepCombat(s,{right:true,dash:true});if(n<11)assert.equal(p.hp,2,`dash lost immunity on tick ${n+1}`);
+ for(let n=0;n<13;n++){
+  s.projectiles.push({id:n+1,owner:'sensor',x:p.x+(n<12?5.75:2),y:p.y-18,vx:0,vy:0,ttl:1.99,reflected:false});
+  stepCombat(s,{right:true,dash:true});if(n<12)assert.equal(p.hp,1,`dash lost immunity on tick ${n+1}`);
  }
- assert.equal(p.hp,1);assert.equal(ticks(s,100,{dash:true}).filter(e=>e.type==='dash').length,0);
+ assert.equal(p.hp,0);assert.equal(s.status,'slip');
+ const b=createCombat('quiet');assert.equal(ticks(b,110,{dash:true}).filter(e=>e.type==='dash').length,1);
 });
-test('front shell, premature back strike and second strike in the same exposure are blocked',()=>{
- const s=createCombat('force');next(s);next(s);next(s);const g=s.guards[0],p=s.player;
- function strike(x:number,facing:1|-1,mode:'recovery'|'windup',spent:boolean){p.x=x;p.facing=facing;p.vx=0;g.mode=mode;g.facing=-1;g.timer=150;g.plateSpent=spent;p.attackTicks=0;s.hitStopTicks=0;return [...tap(s,{attack:true}),...ticks(s,5)]}
- assert.ok(strike(g.x-15,1,'recovery',false).some(e=>e.type==='block'));assert.equal(g.hp,2);
- assert.ok(strike(g.x+18,-1,'windup',false).some(e=>e.type==='block'));assert.equal(g.hp,2);
- assert.ok(strike(g.x+18,-1,'recovery',false).some(e=>e.kind==='plate'));assert.equal(g.hp,1);
- assert.ok(strike(g.x+18,-1,'recovery',true).some(e=>e.type==='block'));assert.equal(g.hp,1);
+test('shield rejects front, accepts rear or overhead and accepts a frontal strike when a throw has opened it',()=>{
+ for(const way of ['front','rear','above','open'] as const){
+  const s=createCombat('force');next(s);next(s);next(s);const g=s.guards[0],p=s.player;
+  g.mode='windup';g.timer=35;g.facing=-1;
+  p.x=way==='above'?g.x:way==='rear'?g.x+20:g.x-20;
+  p.y=way==='above'?g.y-30:g.y;p.grounded=way!=='above';p.facing=way==='rear'?-1:1;
+  if(way==='open')g.shieldOpenTicks=119;
+  const e=[...stepCombat(s,{attack:true,aimX:way==='above'?0:p.facing,aimY:way==='above'?1:0}),...ticks(s,7)];
+  if(way==='front'){assert.ok(e.some(v=>v.type==='block'));assert.equal(g.hp,2);}
+  else{assert.ok(e.some(v=>v.kind==='plate'),way);assert.equal(g.hp,1);}
+ }
 });
 function routeInputs(s:CombatState):Partial<CombatInput>{
  const i:Partial<CombatInput>={},p=s.player,g=s.guards[0],room=s.room;
  const movement=(dir:number)=>{if(dir>0)i.right=true;else if(dir<0)i.left=true};
  if(room<3){i.right=true;
-  if(room===0){i.crouch=s.chip==='quiet'&&p.x>180&&p.x<275;const dx=(g.x-p.x)*p.facing;i.attack=dx>18&&dx<25&&g.mode!=='down'}
+  if(room===0){i.crouch=s.chip==='quiet'&&p.x>180&&p.x<275;const dx=(g.x-p.x)*p.facing;i.attack=dx>18&&dx<25&&g.mode!=='down';if(i.attack){i.aimX=g.x-p.x;i.aimY=(g.y-16)-(p.y-(p.crouched?9:16))}}
   if(room===1)i.dash=p.x>207&&p.x<215;
   if(room===2){i.jump=p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b);
    if(!s.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true}
@@ -95,13 +100,13 @@ test('both complete routes including hidden evidence, separate boss exposures an
   assert.equal(advanceCombatRoom(s),false);assert.equal(s.cleared.length,4);
  }
 });
-test('two natural hits cause a rewind, not a global restart; guard and cover cleanly reset at checkpoint',()=>{
+test('one unblocked hit causes a rewind, not a global restart; guard and cover cleanly reset at checkpoint',()=>{
  const s=createCombat('force');
  for(let t=0;t<2000&&s.room<3;t++){if(s.status==='exit')advanceCombatRoom(s);else stepCombat(s,routeInputs(s))}
  assert.equal(s.room,3);const prior=combatTotals(s);
  for(let t=0;t<1100&&s.status!=='slip';t++)stepCombat(s,{right:s.player.x<304});
  assert.equal(s.status,'slip');assert.equal(s.player.hp,0);assert.equal(combatTotals(s).slips,1);
- retryCombat(s);assert.equal(s.status,'playing');assert.equal(s.room,3);assert.equal(s.player.hp,2);
+ retryCombat(s);assert.equal(s.status,'playing');assert.equal(s.room,3);assert.equal(s.player.hp,1);
  assert.equal(s.guards[0].hp,2);assert.equal(s.projectiles.length,0);assert.deepEqual(combatTotals(s),{...prior,slips:1});
 });
 
@@ -138,3 +143,4 @@ test('E on the last switchboard bridge safely descends before an independent E a
   assert.deepEqual(combatTotals(s),{kills:0,knockouts:0,slips:0,evidence:false,charm:false});
  }
 });
+

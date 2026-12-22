@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
-import {stepCombat,combatInteraction} from '../src/act-one-combat.ts';
+import {stepCombat,combatInteraction,combatCameraX} from '../src/act-one-combat.ts';
 const source=process.env.JD_HTML?pathToFileURL(resolve(process.env.JD_HTML)).href:process.env.JD_URL||'http://127.0.0.1:5173/';
 const u=new URL(source);u.searchParams.set('test','expanded');u.searchParams.set('fresh','');
 const execPath=process.env.CHROMIUM||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined);
@@ -98,17 +98,18 @@ async function coarseInputFromCheckpoint(origin){
  const next=new URL(origin.url());next.searchParams.delete('fresh');
  const cx=await contextFromCheckpoint(origin,{viewport:{width:320,height:568},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:'reduce'});
  try{
-  const p=await cx.newPage();await p.goto(next.href);await p.waitForFunction(()=>window.judgementCassette?.chapter==='street');
+  const expected=(await snap(origin)).chapter;const p=await cx.newPage();await p.goto(next.href);await p.waitForFunction(expected=>window.judgementCassette?.chapter===expected,expected);
+  const heat=(await snap(p)).chapter==='heat';
   const box=await p.evaluate(()=>{
    const scr=document.querySelector('#a1-screen').getBoundingClientRect();
-   const btns=[...document.querySelectorAll('#a1-touch button')].map(x=>x.getBoundingClientRect());
+   const btns=[...document.querySelectorAll('#a1-touch button')].map(x=>x.getBoundingClientRect()).filter(b=>b.width&&b.height);
    const pairs=[];btns.forEach((a,i)=>btns.slice(i+1).forEach(b=>{if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>.7&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.7)pairs.push(i)}));
    return {inside:btns.every(a=>a.top>=scr.top-1&&a.left>=scr.left-1&&a.right<=scr.right+1&&a.bottom<=scr.bottom+1&&a.width>=24&&a.height>=24),n:btns.length,pairs};
   });
-  assert.equal(box.n,8);assert.ok(box.inside);assert.deepEqual(box.pairs,[]);
-  const before=(await snap(p)).x;await p.locator('[data-job="right"]').tap();await p.waitForFunction(x=>window.judgementCassette.x>x,before);
+  assert.equal(box.n,heat?9:5);assert.ok(box.inside);assert.deepEqual(box.pairs,[]);
+  const state=await snap(p),before=heat?state.combat.player.x:state.x;await p.locator('[data-job="right"]').tap();await p.waitForFunction(x=>{const s=window.judgementCassette;return (s.chapter==='heat'?s.combat.player.x:s.x)>x},before);
   await p.locator('#a1-dossier').tap();assert.ok((await snap(p)).lock);await p.locator('#a1-paper-close').tap();assert.equal((await snap(p)).lock,false);
-  console.log('Mobile 320×568: 8 usable nonoverlapping controls, a real touch move, and dossier close.');
+  console.log('Mobile 320×568: '+box.n+' nonoverlapping '+(heat?'combat':'street')+' controls, real touch movement and dossier close.');
  }finally{await cx.close()}
 }
 async function street(page,chip){
@@ -187,7 +188,7 @@ async function hackSecurity(page,held,chip,room){
  await setInput(page,held,{right:true});
  await stageUntil(page,s=>s.chapter==='heat'&&combatInteraction(s.combat)==='hack',90,48);
  await setInput(page,held,{});
- assert.match(await page.locator('#a1-cue').innerText(),/удерживай/i);
+ const cue=await page.locator('#a1-cue').innerText();assert.match(cue,/отключить охрану/i);assert.match(cue,/удержива(?:й|ть)/i);
  await setInput(page,held,{interact:true});await advance(page,608);
  let got=await snap(page);
  assert.ok(got.combat.panel.progress>.40&&got.combat.panel.progress<.83&&!got.combat.panel.disabled,
@@ -228,11 +229,22 @@ async function defeatDroneFromCheckpoint(origin,method){
   const raf=n=>p.evaluate(n=>window.__exactRaf(n),n);
   await p.goto(next.href,{waitUntil:'load'});
   const start=await scene(p,'heat');assert.equal(start.combat.player.x,29,'pristine persisted entrance');
-  const held=new Set(),walk={right:true},jump={right:true,jump:true};
-  const chunks=[[walk,27],[jump,1],[walk,35],[jump,1],[walk,35],[jump,1],[walk,method==='emp'?66:60],[{right:true,attack:true},1]];
-  for(const [bits,n] of chunks){const before=(await snap(p)).combat.tick;await setInput(p,held,bits);await raf(n);assert.equal((await snap(p)).combat.tick,before+n,'each real key interval advances exact RAFs')}
-  await setInput(p,held,{});
-  let down=await snap(p);for(let n=0;n<30&&!down.combat.drones[0].disabled;n++){await raf(1);down=await snap(p)}
+  assert.equal(start.combat.room,2,'test the formerly blocking switchboard drone');
+  const held=new Set(),box=await p.locator('#a1-screen').boundingBox();assert.ok(box);
+  let down=start,swung=false;
+  for(let n=0;n<480&&!down.combat.drones[0].disabled;n++){
+   const c=down.combat,hero=c.player,d=c.drones[0],dx=d.x-hero.x,dy=d.y-(hero.y-16);
+   const high=hero.x>=434;
+   const strike=!swung&&high&&Math.abs(dx)<=(method==='emp'?19:29)&&Math.abs(dy)<16;
+   const dir=!high?1:Math.abs(dx)>10?Math.sign(dx):0;
+   const jump=hero.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>hero.x>=a&&hero.x<=b);
+   await setInput(p,held,{right:dir>0,left:dir<0,jump});
+   if(strike){await p.mouse.move(box.x+(d.x-combatCameraX(c))*box.width/384,box.y+d.y*box.height/216);await p.mouse.down({button:'left'});swung=true;}
+   const before=c.tick;await raf(1);if(strike)await p.mouse.up({button:'left'});
+   down=await snap(p);assert.equal(down.chapter,'heat','repeatable route must not slip');
+   assert.equal(down.combat.tick,before+1,'browser receives exactly one deterministic frame');
+  }
+  await setInput(p,held,{});assert.ok(swung,'attack from an actually reached upper walkway');
   assert.equal(down.combat.drones[0].disabled,method,JSON.stringify(down.combat.player));
   assert.equal(down.combat.panel.disabled,false,'this attempt never handled the panel');
   assert.ok(down.combat.player.hp>=1);
@@ -251,7 +263,7 @@ function decide(c){
  const p=c.player,g=c.guards[0],i={},forward=d=>d>0?{right:true}:{left:true};
  if(c.room<3){
   i.right=true;
-  if(c.room===0){if(c.chip==='quiet'&&p.x>180&&p.x<275)i.crouch=true;const d=(g.x-p.x)*p.facing;if(d>18&&d<25&&g.mode!=='down')i.attack=true;}
+  if(c.room===0){if(c.chip==='quiet'&&p.x>180&&p.x<275)i.crouch=true;const d=(g.x-p.x)*p.facing;if(d>18&&d<25&&g.mode!=='down'){i.crouch=false;i.attack=true}}
   if(c.room===1&&p.x>207&&p.x<215)i.dash=true;
   if(c.room===2){
    if(p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b))i.jump=true;
@@ -292,7 +304,7 @@ async function combat(page,chip,base){
     assert.equal(s.stat.hasLog,true);assert.equal(rewound,false,'only the intentional slip');rewound=true;
     await screenshot(page,'act1-'+chip+'-rewind');
     // No teleport into a later room, and no reset to the street.
-    await sayUntil(page,q=>q.chapter==='heat');const reset=await snap(page);assert.equal(reset.combat.room,3);
+    assert.ok(s.age<36);const reset=await stageUntil(page,q=>q.chapter==='heat',50,32);assert.equal(reset.combat.room,3);
     assert.deepEqual(reset.effects,{casings:0,marks:0,shocks:0});continue;
    }
    assert.equal(s.chapter,'heat');const c=s.combat;
@@ -313,11 +325,10 @@ async function combat(page,chip,base){
     const reloaded=await scene(page,'heat');assert.equal(reloaded.combat.room,1);assert.equal(reloaded.chip,chip);assert.deepEqual(reloaded.stat,totals);
     // An ordinary page reload follows the checkpoint too (not "?fresh").
     await page.reload();await advance(page,96);assert.equal((await scene(page,'heat')).combat.room,1);
-    if(chip==='quiet'&&process.env.JD_PERF)await liveSampleFromCheckpoint(page,'watch corridor and drone');
-    if(process.env.JD_DRONES!=='0')await defeatDroneFromCheckpoint(page,chip==='quiet'?'emp':'blade');
+    if(chip==='quiet'&&process.env.JD_PERF){await liveSampleFromCheckpoint(page,'watch corridor and drone');await coarseInputFromCheckpoint(page);}
     saved=true;continue;
    }
-   if(c.panel&&!hacked.has(c.room)){const out=await hackSecurity(page,held,chip,c.room);hacked.add(out.combat.room);continue;}
+   if(c.panel&&!hacked.has(c.room)){if(c.room===2&&process.env.JD_DRONES!=='0')await defeatDroneFromCheckpoint(page,chip==='quiet'?'emp':'blade');const out=await hackSecurity(page,held,chip,c.room);hacked.add(out.combat.room);continue;}
    if(c.room===3&&!rewound&&chip==='quiet'){
     await setInput(page,held,c.player.x<277?{right:true}:{});
     await advance(page,c.player.x<255?240:96);continue;
@@ -367,3 +378,5 @@ try{
   await context.close();
  }
 }finally{await browser.close()}
+
+

@@ -32,3 +32,19 @@
 .a1-paper .a1-stamp-blue{color:#345e78;border-color:#345e78}.a1-paper .a1-stamp-graphite{color:#5b5a58;border-color:#5b5a58}
 
 .a1-paper input[type=range]{width:8em;vertical-align:middle;accent-color:#4c6b70}
+
+/* The implant's readout is part of the camera, never a new panel above it. */
+.a1-in-combat #a1-screen{cursor:crosshair;touch-action:none}
+.a1-charge{border-left:2px solid #647aa4;padding-inline:.56em .65em}
+.a1-charge.is-active{color:#c1ffff;background:#082134ed;border-color:#33ecff}
+.a1-charge.is-active progress{accent-color:#34eef0}
+.a1-charge.pulse{animation:a1-heart .92s ease-out infinite}
+@keyframes a1-heart{0%,58%,100%{box-shadow:none}15%{box-shadow:0 0 .7em #30d8f87a}31%{box-shadow:0 0 .26em #bd91f063}}
+@media(prefers-reduced-motion:reduce){.a1-charge.pulse{animation:none}}
+.a1-hand{position:absolute;top:17%;left:3%;padding:.25em .54em;background:#131a2cd9;border-left:2px solid #d0aa76;color:#ecd1a6;font-size:.76em}
+.expanded-cassette .game:not(.a1-in-combat) .a1-touch :is([data-job=throw],[data-job=attack],[data-job=chrono],[data-job=dash]){display:none}
+.a1-rewind .a1-dialog{left:22%;right:22%;bottom:13%;min-height:0;text-align:center;border-left:1px solid #877386}
+.a1-rewind .a1-dialog p{margin-bottom:.1em;min-height:0}
+.a1-paper details{font-size:.88em;margin:.65em 0}.a1-paper summary{cursor:pointer;text-decoration:underline}
+
+.a1-in-combat.a1-sighted #a1-screen{cursor:none}

@@ -1,0 +1,177 @@
+/** Act I chamber props. Distances are native canvas pixels; times are 60 Hz world ticks.
+ * Plain JSON is the checkpoint format. No timers, random calls or DOM dependencies. */
+import {COMBAT_ROOMS} from './act-one-combat.ts';
+import type {CombatEvent,CombatGuard,CombatInput,CombatState,Facing,GuardSeed} from './act-one-combat.ts';
+
+export type EnvironmentEventType='door-breach'|'door-impact'|'door-open'|'prop-pickup'|'prop-throw'|'prop-hit'|'prop-break'|'steam';
+export type PropKind='bottle'|'wrench'|'pipe';
+export type EnvProp={id:string;kind:PropKind;state:'floor'|'held'|'flying'|'spent';x:number;y:number;vx:number;vy:number;angle:number;spin:number;age:number;skipCover:number};
+export type EnvDoor={id:string;x:number;y:number;h:number;state:'closed'|'open'|'flying'|'broken';dir:Facing;age:number;victims:string[]};
+export type EnvValve={id:string;x:number;y:number;spent:boolean;steamTicks:number};
+export type RoomEnv={doors:EnvDoor[];props:EnvProp[];valves:EnvValve[];held:string|null;heldAt:number;noises:{x:number;y:number;age:number;radius:number}[];previousX:number|null};
+type V={x:number;y:number};type Rect=V&{w:number;h:number};
+type Layout={door:readonly [number,number];valve:readonly [number,number];props:readonly (readonly [PropKind,number,number])[]};
+const SETS:readonly Layout[]=[
+ // Alternate catwalk sidings preserve the original unblocked training routes.
+ {door:[227,124],props:[['bottle',78,184],['wrench',181,184],['pipe',334,148]],valve:[194,166]},
+ {door:[424,128],props:[['wrench',91,184],['bottle',269,184],['pipe',531,149]],valve:[397,166]},
+ // The lower relay door lines up with the first guard, then the marksman.
+ {door:[211,184],props:[['bottle',171,184],['wrench',369,184],['pipe',531,118]],valve:[388,166]},
+ {door:[473,141],props:[['pipe',79,184],['bottle',232,184],['wrench',467,141]],valve:[269,166]},
+];
+export function createEnv(room:number):RoomEnv{
+ const seed=SETS[room];if(!seed)throw new RangeError('Unknown Heat room');
+ return {doors:[{id:'leaf-'+room,x:seed.door[0],y:seed.door[1],h:39,state:'closed',dir:1,age:0,victims:[]}],
+ props:seed.props.map(([kind,x,floor],n)=>({id:'loose-'+room+'-'+n,kind,x,y:floor-3,state:'floor',vx:0,vy:0,angle:0,spin:0,age:0,skipCover:-1})),
+ valves:[{id:'steam-'+room,x:seed.valve[0],y:seed.valve[1],spent:false,steamTicks:0}],held:null,heldAt:0,noises:[],previousX:null};
+}
+export function extraGuards(room:number):GuardSeed[]{
+ return room===2?[{id:'relay-shield',kind:'warden',x:341,y:184,facing:-1,left:330,right:361,wait:120,postRadius:94}]:[];
+}
+const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
+const sign=(n:number,f:Facing):Facing=>n<0?-1:n>0?1:f;
+const near=(a:number,b:number,d:number)=>Math.abs(a-b)<=d;
+const heldProp=(s:CombatState)=>s.env.props.find(q=>q.id===s.env.held&&q.state==='held');
+const propName:Record<PropKind,string>={bottle:'бутылку',wrench:'ключ',pipe:'обломок трубы'};
+/** Earliest continuous segment contact, including boundaries. */
+function contact(x:number,y:number,nx:number,ny:number,b:Rect){
+ let t0=0,t1=1;
+ const clip=(a:number,d:number,l:number,h:number)=>{if(Math.abs(d)<1e-7)return a>=l&&a<=h;
+  let u=(l-a)/d,v=(h-a)/d;if(u>v)[u,v]=[v,u];t0=Math.max(t0,u);t1=Math.min(t1,v);return t0<=t1};
+ return clip(x,nx-x,b.x,b.x+b.w)&&clip(y,ny-y,b.y,b.y+b.h)?t0:Infinity;
+}
+const bounds=(d:EnvDoor):Rect=>({x:d.x-3,y:d.y-d.h,w:6,h:d.h});
+export function doorOccludes(s:CombatState,x0:number,y0:number,x1:number,y1:number):boolean{
+ return !!s.env?.doors.some(d=>d.state==='closed'&&contact(x0,y0,x1,y1,bounds(d))!==Infinity);
+}
+function nearDoor(s:CombatState){const p=s.player;return s.env.doors.find(d=>d.state==='closed'&&near(d.x,p.x,22)&&p.y>=d.y-d.h+6&&p.y-(p.crouched?12:26)<=d.y-2);}
+function nearProp(s:CombatState){if(s.env.held)return;const p=s.player;return s.env.props.find(q=>q.state==='floor'&&near(q.x,p.x,17)&&near(q.y,p.y-3,15)&&!doorOccludes(s,p.x,p.y-8,q.x,q.y));}
+export function envInteraction(s:CombatState):'pickup'|'open-door'|null{
+ const q=nearProp(s),d=nearDoor(s);
+ if(q&&(!d||Math.abs(s.player.x-q.x)<Math.abs(s.player.x-d.x)))return 'pickup';
+ return d?'open-door':null;
+}
+export function environmentPrompt(s:CombatState):{x:number;y:number;label:string}|null{
+ const action=envInteraction(s),q=action==='pickup'?nearProp(s):null,d=action==='open-door'?nearDoor(s):null;
+ if(q)return {x:q.x,y:q.y-10,label:'[E] Поднять '+propName[q.kind]};
+ if(d)return {x:d.x,y:d.y-d.h-2,label:'[E] Тихо открыть · [Shift] Выбить'};
+ const p=s.player,v=s.env.valves.find(v=>!v.spent&&near(v.x,p.x,32)&&near(v.y,p.y-16,23));
+ if(v)return {x:v.x,y:v.y-18,label:'[J / ЛКМ] Сорвать вентиль'};
+ const held=heldProp(s);if(held&&s.tick-s.env.heldAt<115)return {x:p.x,y:p.y-42,label:'[Q] Бросить '+propName[held.kind]};
+ return null;
+}
+export function envInteract(s:CombatState,action:'pickup'|'open-door',out:CombatEvent[]):void{
+ if(action==='pickup'){const q=nearProp(s);if(!q)return;q.state='held';s.env.held=q.id;s.env.heldAt=s.tick;out.push({type:'prop-pickup',x:q.x,y:q.y,id:q.id});return;}
+ const d=nearDoor(s);if(!d)return;d.state='open';d.dir=sign(d.x-s.player.x,s.player.facing);out.push({type:'door-open',x:d.x,y:d.y-18,id:d.id,facing:d.dir});
+}
+const STEAM_LIFE=240;
+export function isSteamObscured(s:CombatState,x:number,y:number):boolean{
+ return !!s.env?.valves.some(v=>v.steamTicks>0&&((x-v.x-3)/46)**2+((y-v.y+6)/32)**2<=1);
+}
+// Temporary stuns never create victims for the case file.
+function stagger(s:CombatState,g:CombatGuard,ticks:number,dir:Facing,force:number,shield:boolean){
+ g.stunTicks=Math.max(g.stunTicks||0,ticks);if(g.kind==='warden'&&shield)g.shieldOpenTicks=Math.max(g.shieldOpenTicks||0,ticks);
+ g.mode='recovery';g.timer=14;g.plateSpent=false;g.x=clamp(g.x+dir*force,9,COMBAT_ROOMS[s.room].width-9);g.lastX=s.player.x;g.alert=Math.max(g.alert,52);
+}
+function noise(s:CombatState,x:number,y:number,radius:number){
+ const n=s.env.noises;if(n.length>=8)n.shift();n.push({x,y,age:0,radius});
+ let best:CombatGuard|undefined,dist=radius;
+ for(const g of s.guards){if((g.mode!=='patrol'&&g.mode!=='investigate')||g.stunTicks>0)continue;const d=Math.hypot(g.x-x,g.y-13-y);if(d<dist){best=g;dist=d}}
+ if(best){best.mode='investigate';best.lastX=x;best.facing=sign(x-best.x,best.facing);best.alert=Math.max(best.alert,39);best.lookDelay=6;best.timer=105;}
+}
+function swingTouches(s:CombatState,x:number,y:number,radius:number){
+ const p=s.player;if(p.attackTicks<10)return false;
+ const ax=p.attackX,ay=p.attackY,dx=x-p.x,dy=y-(p.y-(p.crouched?10:16)),t=clamp(dx*ax+dy*ay,0,32);
+ return Math.hypot(dx-t*ax,dy-t*ay)<=radius;
+}
+function releaseProp(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
+ const q=heldProp(s);if(!q)return;const p=s.player,r=COMBAT_ROOMS[s.room];
+ let dx=Number.isFinite(i.aimX)?Number(i.aimX):p.facing,dy=Number.isFinite(i.aimY)?Number(i.aimY):0;
+ const len=Math.hypot(dx,dy);if(len>.01){dx/=len;dy/=len}else{dx=p.facing;dy=0}
+ const x=p.x,y=p.y-(p.crouched?12:22),speed=q.kind==='bottle'?5.7:q.kind==='wrench'?5.15:4.85;
+ const reach=doorOccludes(s,x,y,x+dx*7,y+dy*7)?0:7;
+ q.x=x+dx*reach;q.y=y+dy*reach;q.vx=dx*speed;q.vy=dy*speed-.12;q.spin=(dx<0?-1:1)*(q.kind==='pipe'?.095:.137);q.angle=Math.atan2(dy,dx);
+ q.age=0;q.state='flying';q.skipCover=r.cover.findIndex(b=>q.x>=b.x-1&&q.x<=b.x+b.w+1&&q.y>=b.y-1&&q.y<=b.y+b.h+1);
+ s.env.held=null;out.push({type:'prop-throw',x:q.x,y:q.y,id:q.id,dx,dy,facing:sign(dx,p.facing)});
+}
+function propImpact(s:CombatState,q:EnvProp,dt:number,out:CombatEvent[]){
+ const r=COMBAT_ROOMS[s.room],fromX=q.x,fromY=q.y;
+ const nx=q.x+q.vx*dt,ny=q.y+q.vy*dt+.5*.070*dt*dt,dx=nx-fromX,dy=ny-fromY;
+ let t=Infinity,guard:CombatGuard|undefined,restY=r.floor-2;
+ // Order by contact distance: two close actors cannot be struck through a door.
+ const hit=(v:number,g?:CombatGuard,base=r.floor-2)=>{if(v>=0&&v<=1&&v<t){t=v;guard=g;restY=base;}};
+ if(dx<0&&nx<=3)hit((3-fromX)/dx);if(dx>0&&nx>=r.width-3)hit((r.width-3-fromX)/dx);
+ if(dy<0&&ny<=14)hit((14-fromY)/dy);if(dy>0&&ny>=r.floor-2)hit((r.floor-2-fromY)/dy);
+ for(const d of s.env.doors)if(d.state==='closed')hit(contact(fromX,fromY,nx,ny,bounds(d)),undefined,d.y-2);
+ for(const wall of r.walls??[])hit(contact(fromX,fromY,nx,ny,wall));
+ for(let k=0;k<r.cover.length;k++){
+  const b=r.cover[k];if(k===q.skipCover){if(nx<b.x-1||nx>b.x+b.w+1||ny<b.y-1||ny>b.y+b.h+1)q.skipCover=-1;continue;}
+  hit(contact(fromX,fromY,nx,ny,b),undefined,r.floor-2);
+ }
+ if(dy>0)for(const pl of r.platforms){const u=(pl.y-2-fromY)/dy,at=fromX+dx*u;if(at>=pl.x&&at<=pl.x+pl.w)hit(u,undefined,pl.y-2);}
+ for(const g of s.guards){if(g.mode==='down')continue;const hh=g.stunTicks>0?12:g.kind==='warden'?34:31;hit(contact(fromX,fromY,nx,ny,{x:g.x-7,y:g.y-hh,w:14,h:hh}),g);}
+ q.age+=dt;q.angle+=q.spin*dt;
+ if(t!==Infinity){
+  const x=fromX+dx*t,y=fromY+dy*t,dir=sign(q.vx,s.player.facing);
+  q.x=clamp(x,3,r.width-3);q.y=Math.min(y,restY);q.state='spent';q.age=0;q.vx=dir*.85;q.vy=-.6;q.skipCover=-1;
+  if(guard){
+   const block=guard.kind==='warden'&&guard.facing===-dir&&y>guard.y-18&&guard.shieldOpenTicks<=0;
+   if(block)out.push({type:'block',id:guard.id,x,y,dx:dir,dy:0,facing:dir});
+   else{stagger(s,guard,120,dir,4,true);out.push({type:'prop-hit',x,y,id:guard.id,dx:dir,dy:0,facing:dir});}
+  }
+  out.push({type:'prop-break',x,y,id:q.id,facing:dir});noise(s,x,y,q.kind==='bottle'?116:106);
+ }else{q.x=nx;q.y=ny;q.vy+=.070*dt;}
+}
+function settleProp(s:CombatState,q:EnvProp,dt:number){
+ if(q.vx===0&&q.vy===0)return;
+ const r=COMBAT_ROOMS[s.room],oldY=q.y,nx=clamp(q.x+q.vx*dt,3,r.width-3);
+ q.vy=Math.min(3.5,q.vy+.25*dt);q.x=nx;q.y+=q.vy*dt;q.angle+=q.spin*dt;q.age+=dt;let support=r.floor-2;
+ if(q.vy>=0)for(const pl of r.platforms)if(nx>=pl.x&&nx<=pl.x+pl.w&&oldY<=pl.y-2+.02&&q.y>=pl.y-2)support=Math.min(support,pl.y-2);
+ if(q.y>=support){q.y=support;q.vx=q.vy=0;q.angle=0;}
+}
+function updateDoors(s:CombatState,prev:number,dt:number,out:CombatEvent[]){
+ const p=s.player;
+ for(const d of s.env.doors){
+  if(d.state==='closed'){
+   const across=p.y>=d.y-d.h+1&&p.y-(p.crouched?13:27)<=d.y-1;
+   const side:Facing=prev<=d.x?1:-1,target=d.x-side*8;
+   const touch=across&&(side===1?p.x>=target:p.x<=target);
+   const slide=touch&&p.dashTicks>0&&p.dashFacing===side&&Math.abs(d.x-p.x)<18;
+   const aimed=across&&(swingTouches(s,d.x,clamp(p.y-15,d.y-d.h+3,d.y-2),6)||swingTouches(s,d.x,d.y-d.h*.75,5));
+   if(slide||aimed){
+    d.state='flying';d.dir=side;d.age=0;
+    out.push({type:'door-breach',x:d.x,y:d.y-18,id:d.id,facing:side,dx:side,dy:0});noise(s,d.x,d.y-14,96);
+   }else if(touch){p.x=target;p.vx=0;}
+  }
+  if(d.state!=='flying')continue;d.age+=dt;
+  const reach=Math.min(43,23+3.4*d.age);
+  for(const g of s.guards){
+   if(g.mode==='down'||d.victims.includes(g.id)||!near(g.y,d.y,19))continue;
+   const dist=(g.x-d.x)*d.dir;if(dist<1||dist>reach+4)continue;
+   d.victims.push(g.id);stagger(s,g,122,d.dir,6,false);
+   out.push({type:'door-impact',x:g.x,y:g.y-14,id:g.id,facing:d.dir,dx:d.dir,dy:0});
+  }
+  if(d.age>=16){d.state='broken';d.age=16;}
+ }
+}
+export function stepEnv(s:CombatState,i:Partial<CombatInput>,pressedThrow:boolean,dt:number,out:CombatEvent[]):void{
+ const e=s.env,p=s.player;if(!e||!Number.isFinite(dt)||dt<=0)return;
+ const prev=e.previousX!==null&&Math.abs(e.previousX-p.x)<18?e.previousX:p.x-p.vx;
+ updateDoors(s,prev,dt,out);e.previousX=p.x;
+ for(const n of e.noises)n.age+=dt;
+ if(e.noises.length)e.noises=e.noises.filter(n=>n.age<31);
+ for(const v of e.valves){
+  if(!v.spent&&swingTouches(s,v.x,v.y,9)){
+   v.spent=true;v.steamTicks=STEAM_LIFE;out.push({type:'steam',x:v.x,y:v.y,id:v.id});noise(s,v.x,v.y,81);
+   for(const g of s.guards)if(g.mode==='windup'&&isSteamObscured(s,g.x,g.y-15)){
+    g.mode='investigate';g.timer=76;g.lookDelay=16;g.alert=40;g.lastX=v.x;
+   }
+  }else if(v.steamTicks>0)v.steamTicks=Math.max(0,v.steamTicks-dt);
+ }
+ if(pressedThrow)releaseProp(s,i,out);
+ for(const q of e.props){
+  if(q.state==='flying')propImpact(s,q,dt,out);
+  else if(q.state==='spent')settleProp(s,q,dt);
+  else if(q.state==='held'){q.x=p.x+p.facing*5;q.y=p.y-(p.crouched?10:19);}
+ }
+}

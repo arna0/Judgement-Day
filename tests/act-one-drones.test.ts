@@ -98,12 +98,12 @@ test('both chips can take down the switchboard drone by normal bridge traversal 
    tookDown=e.some(v=>v.type==='drone-down');assert.notEqual(s.status,'slip');
   }
   assert.ok(tookDown);assert.equal(d.disabled,chip==='quiet'?'emp':'blade');
-  assert.equal(s.player.hp,2);assert.ok(s.guards.every(g=>g.mode!=='down'));
+  assert.equal(s.player.hp,1);assert.ok(s.guards.every(g=>g.mode!=='down'));
   assert.deepEqual(combatTotals(s),{kills:0,knockouts:0,slips:0,evidence:false,charm:false});
  }
 });
 
-test('normal marksman telegraphs exactly 18 world ticks before emitting a pulse',()=>{
+test('normal marksman telegraphs exactly 21 world ticks before emitting a pulse',()=>{
  const s=roomAt(1),g=s.guards.find(v=>v.kind==='marksman')!,p=s.player;
  // Pose a clear target in the upper corridor; the sentry must choose and run its own warning.
  p.x=337;p.y=128;p.vx=0;p.vy=0;p.grounded=true;
@@ -112,5 +112,6 @@ test('normal marksman telegraphs exactly 18 world ticks before emitting a pulse'
   if(e.id===g.id&&e.type==='tell')tell=t;
   if(e.id===g.id&&e.type==='shot')shot=t;
  }
- assert.ok(tell>=0);assert.equal(shot-tell,18);
+ assert.ok(tell>=0);assert.equal(shot-tell,21);
 });
+

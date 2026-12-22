@@ -1,6 +1,6 @@
 // Original, integer-pixel hero atlas. Every frame uses the same foot origin.
 export type HeavyPose='idle'|'walk'|'run'|'brake'|'anticipation'|'rise'|'apex'|'fall'|'land'|'dash'|'windup'|'strike'|'recover';
-type Args={pose:HeavyPose;frame:number;age:number;facing:number;chip:string;armed:boolean;reduce:boolean};
+type Args={pose:HeavyPose;frame:number;age:number;facing:number;chip:string;armed:boolean;reduce:boolean;aimX?:number;aimY?:number;airborne?:boolean};
 type P=readonly [number,number];
 type Limb=readonly [P,P];
 type Rig={hip:P;shoulder:P;legs:readonly [Limb,Limb];arms:readonly [Limb,Limb];arc?:P};
@@ -102,9 +102,11 @@ const head=[
 
 const X0=-79,Y0=-75,W=159,H=75;
 class Raster {
-  private data=Array<string>(W*H).fill('');
+  private data:string[];
+  private rows:number;
+  constructor(extra=0){this.rows=H+extra;this.data=Array<string>(W*this.rows).fill('');}
   p(x:number,y:number,c:string) {
-    if(x>=X0&&x<X0+W&&y>=Y0&&y<0)this.data[(y-Y0)*W+x-X0]=c;
+    if(x>=X0&&x<X0+W&&y>=Y0&&y<Y0+this.rows)this.data[(y-Y0)*W+x-X0]=c;
   }
   r(x:number,y:number,w:number,h:number,c:string) {
     for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)this.p(i,j,c);
@@ -139,7 +141,7 @@ class Raster {
   }
   spans():Span[] {
     const out:Span[]=[];
-    for(let y=0;y<H;y++)for(let x=0;x<W;){
+    for(let y=0;y<this.rows;y++)for(let x=0;x<W;){
       const c=this.data[y*W+x],i=x++;
       while(x<W&&this.data[y*W+x]===c)x++;
       if(c)out.push({x:X0+i,y:Y0+y,w:x-i,c});
@@ -249,10 +251,17 @@ function stepContacts(pose:HeavyPose,index:number):readonly [Contact,Contact] {
   }
   return ['flat',(pose==='brake'||pose==='land')&&index===0?'heel':'flat'];
 }
-function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolean,left:boolean):Span[] {
-  const p=new Raster(),r=compact(source),[sx,sy]=r.shoulder,[hx,hy]=r.hip;
+function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolean,left:boolean,direction:number,airReach:boolean):Span[] {
+  const p=new Raster(airReach?36:0),r=compact(source),[sx,sy]=r.shoulder,[hx,hy]=r.hip;
   const hot=pose==='strike'||pose==='windup',activated=armed&&r.arc!==undefined;
-  const rightArm:Limb=armed&&!activated?l(sx+1,sy+6,sx+4,sy+1):r.arms[1];
+  let rightArm:Limb=armed&&!activated?l(sx+1,sy+6,sx+4,sy+1):r.arms[1];
+  // The shoulder stays connected to exactly the same torso. Aim rotates the wielding
+  // arm and blade around that shoulder, never Marat's head, hips, or planted boots.
+  if(activated&&direction>0){
+    const rad=direction*Math.PI/8,d=Math.cos(rad),n=Math.sin(rad),ox=sx+(left?4:-5),oy=sy+1;
+    const turn=([x,y]:P):P=>[Math.round(ox+d*(x-ox)-n*(y-oy)),Math.round(oy+n*(x-ox)+d*(y-oy))];
+    rightArm=[turn(rightArm[0]),turn(rightArm[1])];r.arc=turn(r.arc!);
+  }
   const shift=([x,y]:P):P=>[x+(left?-6:1),y];
   const farSkin=([x,y]:P):P=>[Math.max(sx+3,Math.min(sx+8,x+6)),y];
   const leftArm:Limb=[shift(r.arms[0][0]),shift(r.arms[0][1])];
@@ -287,9 +296,13 @@ export function drawHeavyMarat(c:CanvasRenderingContext2D,x:number,y:number,a:Ar
  const restCel=rest>=110&&rest<132?2:rest>=77&&rest<110?1:0;
  const index=a.reduce?held:repeat?((frame%frames.length)+frames.length)%frames.length:
    a.pose==='idle'&&frame===0?restCel:Math.max(0,Math.min(frames.length-1,frame));
-  const force=a.chip==='force',left=a.facing<0,key=a.pose+':'+index+':'+(a.armed?1:0)+':'+(force?1:0)+':'+(left?1:0);
+  const force=a.chip==='force',left=a.facing<0;
+  const direction=a.armed&&frames[index].arc&&Number.isFinite(a.aimX)&&Number.isFinite(a.aimY)?
+    (Math.round(Math.atan2(a.aimY!,a.aimX!*(left?-1:1))*8/Math.PI)+16)%16:0;
+  const airReach=direction>0&&!!a.airborne;
+  const key=a.pose+':'+index+':'+(a.armed?1:0)+':'+(force?1:0)+':'+(left?1:0)+':'+direction+':'+Number(airReach);
   let cell=bank.get(key);
-  if(!cell){cell=craft(frames[index],a.pose,index,a.armed,force,left);bank.set(key,cell);}
+  if(!cell){cell=craft(frames[index],a.pose,index,a.armed,force,left,direction,airReach);bank.set(key,cell);}
   const px=Math.floor(x),py=Math.floor(y);
   c.imageSmoothingEnabled=false;
   for(const s of cell){

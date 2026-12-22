@@ -6,7 +6,7 @@ export const ACT_ONE_FX_MS = {
 export const ACT_ONE_FOLEY = [
   'foot-asphalt','foot-heat','land-heat','splash','steam','table-slam','cup-ring','paper','pen-click',
   'glasses','lamp','ptsd-flash','shot-tell','shot','laser','drone-shot','emp','drone-fall','drone-floor',
-  'drone-crash','panel','case-ring','guard-block',
+  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape',
 ] as const;
 export type ActOneSceneCue = keyof typeof ACT_ONE_FX_MS;
 export type ActOneFoleyCue = typeof ACT_ONE_FOLEY[number];
@@ -21,6 +21,8 @@ export type ActOneFxOptions = {
   elapsedMs?: number;
   chrono?: boolean;
   chronoBlend?: number; // optional short external ease-in/out, 0–1
+  chronoStart?:{elapsedMs:number;x:number;y:number}|null; // world anchor already projected through the current camera
+  suppressCombatOverlay?:boolean; // directed, world-space aftermath owns attack drawing
   reducedMotion?: boolean;
   x?: number;
   y?: number;
@@ -119,25 +121,72 @@ function memory(c:Brush,o:ActOneFxOptions,age:number,base:number,reduce:boolean)
     tracking(c,e*.70,phase,6);
   }
 }
+// A time exposure is a change of photographic stock, not a full-screen white flash.
+// Cache the lens fall-off; the native world and original geometry are still sampled at 1:1.
+const lenses=new WeakMap<Brush,HTMLCanvasElement>();
 function chronoscope(c:Brush,base:number,clock:number,reduce:boolean) {
-  rect(c,'#434f80',base*(reduce?.074:.124),0,0,W,H);
-  // Native pixel vignette at progressively softer alpha; middle stays playable.
-  for(let band=0;band<8;band++){
-    const top=band*2,left=band*3,strength=(1-band/8)**2*base*(reduce?.078:.128);
-    rect(c,'#070b1d',strength,left,top,W-left*2,2);
-    rect(c,'#070b1d',strength,left,H-top-2,W-left*2,2);
-    rect(c,'#070b1d',strength,left,top+2,3,H-top*2-4);
-    rect(c,'#070b1d',strength,W-left-3,top+2,3,H-top*2-4);
+  c.globalCompositeOperation='multiply';
+  rect(c,'#8698e8',base*(reduce?.60:.82),0,0,W,H);
+  c.globalCompositeOperation='screen';
+  rect(c,'#062030',base*(reduce?.76:.98),0,0,W,H);
+  c.globalCompositeOperation='source-over';
+  const doc=c.canvas?.ownerDocument;
+  let plate=lenses.get(c);
+  if(doc&&!plate){
+    plate=doc.createElement('canvas');plate.width=W;plate.height=H;
+    const q=plate.getContext('2d');
+    if(q){q.scale(W/2,H/2);
+      const lens=q.createRadialGradient(.99,.99,.17,.99,.99,1.39);
+      lens.addColorStop(0,'rgba(10,22,46,0)');lens.addColorStop(.56,'rgba(34,13,73,.07)');
+      lens.addColorStop(.82,'rgba(24,9,61,.35)');lens.addColorStop(1,'rgba(7,5,28,.86)');
+      q.fillStyle=lens;q.fillRect(0,0,2,2);lenses.set(c,plate);
+    }else plate=undefined;
   }
-  const col='#7cc2d4';
-  for(const [x,y,sx,sy] of [[6,27,1,1],[W-7,27,-1,1],[6,H-17,1,-1],[W-7,H-17,-1,-1]])
-    corner(c,x,y,sx,sy,col,base*(reduce?.26:.42),8);
+  if(plate){c.globalAlpha=base*(reduce?.64:1);c.drawImage(plate,0,0);}
+  else for(let j=0;j<10;j++){
+    const a=base*(1-j/10)**1.5*(reduce?.28:.50),x=j*4,y=j*3;
+    rect(c,'#0b0827',a,x,y,W-2*x,3);rect(c,'#0b0827',a,x,H-y-3,W-2*x,3);
+    rect(c,'#0b0827',a,x,y+3,4,H-2*y-6);rect(c,'#0b0827',a,W-x-4,y+3,4,H-2*y-6);
+  }
+  for(const [x,y,sx,sy] of [[6,27,1,1],[W-7,27,-1,1],[6,H-17,1,-1],[W-7,H-17,-1,-1]]){
+    corner(c,x+sx, y, sx,sy,'#8653af',base*.74,12);
+    corner(c,x,y,sx,sy,'#53dfec',base*(reduce?.44:.83),9);
+  }
   for(let j=0;j<5;j++){
-    const y=95+j*5;
-    rect(c,col,base*.27,9,y,j%2===0?3:1,1);
-    rect(c,col,base*.27,W-10-(j%2===0?2:0),y,j%2===0?3:1,1);
+    const y=92+j*6;
+    rect(c,'#75dfe2',base*.62,8,y,j%2===0?4:2,1);
+    rect(c,'#a78bdd',base*.50,W-9-(j%2===0?3:1),y,j%2===0?4:2,1);
   }
-  if(!reduce){const k=Math.floor(clock/220)%5;rect(c,'#ade4e8',base*.42,10,95+k*5,2,1);}
+  if(!reduce){const k=Math.floor(clock/185)%5;rect(c,'#d3fbec',base*.88,8,92+k*6,5,1);}
+}
+const glassCopies=new WeakMap<Brush,HTMLCanvasElement>();
+function phaseFront(c:Brush,o:NonNullable<ActOneFxOptions['chronoStart']>,base:number,reduce:boolean){
+  const age=o.elapsedMs;
+  if(reduce||age<0||age>=300||!Number.isFinite(o.x+o.y+age))return;
+  const x=Math.round(o.x),y=Math.round(o.y),t=age/300;
+  const rad=Math.round(6+325*(1-(1-t)**1.48)), a=base*(1-t)**.66;
+  // Two separated coloured edges and a few displaced slivers of the *actual* scene.
+  // Capture the source only once; self-copy per ray would repeatedly read back the framebuffer.
+  const doc=c.canvas?.ownerDocument;
+  let glass=glassCopies.get(c);
+  if(doc&&!glass){glass=doc.createElement('canvas');glass.width=W;glass.height=H;glassCopies.set(c,glass);}
+  const g=glass?.getContext('2d');
+  if(g){g.globalCompositeOperation='copy';g.drawImage(c.canvas,0,0);g.globalCompositeOperation='source-over';}
+  const y0=Math.max(0,y-rad),y1=Math.min(H-1,y+rad);
+  const reach=(v:number)=>Math.round(Math.sqrt(Math.max(0,rad*rad-v*v)));
+  for(let yy=y0;yy<=y1;yy+=2){
+    const r=reach(yy-y),s=reach(Math.min(y1,yy+1)-y),d=Math.min(12,Math.abs(s-r))+1;
+    for(const side of [-1,1]){
+      const edge=x+side*r,left=edge-(side>0?d:0);
+      if(left>W+1||left+d<0)continue;
+      if(glass&&g&&yy%8<2){
+        const from=clamp(edge-5,0,W-10);
+        c.globalAlpha=a*.8;c.drawImage(glass,from,yy,9,Math.min(2,H-yy),from+side*3,yy,9,Math.min(2,H-yy));
+      }
+      rect(c,'#ae5de9',a*.52,left+side*2,yy,d+1,2);
+      rect(c,'#76f1f1',a*.80,left,yy,d,2);
+    }
+  }
 }
 function local(c:Brush,cue:ActOneSceneCue,o:ActOneFxOptions,age:number,base:number,reduce:boolean) {
   const x=Number.isFinite(o.x)?Math.round(o.x!):192, y=Number.isFinite(o.y)?Math.round(o.y!):164;
@@ -173,12 +222,13 @@ export function paintActOneFx(c:Brush,o:ActOneFxOptions):void {
   const cue=o.cue,age=o.elapsedMs??0;
   const active=sceneCue(cue)&&Number.isFinite(age)&&age>=0&&age<ACT_ONE_FX_MS[cue];
   const strength=Number.isFinite(o.chronoBlend)?clamp01(o.chronoBlend!):o.chrono?1:0;
-  if(strength<=.001&&!active)return;
+  if(strength<=.001&&!active&&!o.chronoStart)return;
   const base=c.globalAlpha,reduce=!!o.reducedMotion, clock=Number.isFinite(o.clockMs)?Math.max(0,o.clockMs):0;
   c.save();
   try{
     c.imageSmoothingEnabled=false;c.globalCompositeOperation='source-over';
     if(strength>.001)chronoscope(c,base*strength,clock,reduce);
+    if(o.chronoStart)phaseFront(c,o.chronoStart,base,reduce);
     if(!active||!cue)return;
     if(cue==='rewind'){rewind(c,age,base,reduce);return;}
     if(cue==='memory'){memory(c,o,age,base,reduce);return;}
@@ -208,7 +258,7 @@ export function paintActOneFx(c:Brush,o:ActOneFxOptions):void {
       if(!reduce)for(const x of [4,W-5])rect(c,'#8ed2d7',e*.25,x,57,1,102);
       return;
     }
-    local(c,cue,o,age,base,reduce);
+    if(!o.suppressCombatOverlay||!['lethal','stun','deflect'].includes(cue))local(c,cue,o,age,base,reduce);
   }finally{c.restore();}
 }
 
@@ -217,7 +267,7 @@ type RunningVoice = {source:Source; envelope:GainNode; tone?:BiquadFilterNode};
 const MASTER=.32;
 type BedMotor={wave:OscillatorNode;gain:GainNode;step:number};
 export type ActOneAmbience={lamp?:boolean;drone?:number;paused?:boolean;clockMs?:number};
-const BEDS={lamp:{type:'triangle',hz:51,volume:.048},drone:{type:'sine',hz:104,volume:.092}} as const;
+const BEDS={lamp:{type:'triangle',hz:51,volume:.048},drone:{type:'sine',hz:104,volume:.092},synapse:{type:'triangle',hz:91,volume:.050}} as const;
 const audioFinite=(v:number)=>Number.isFinite(v)?clamp01(v):0;
 /** Entirely local synthesized cassette foley. No fetch, no ambient autoplay and no effect on gameplay. */
 export class ActOneAudio {
@@ -232,7 +282,7 @@ export class ActOneAudio {
   private paused=false;
   private sceneClock=0;
   private nextBeat=0;
-  private levels={lamp:0,drone:0};
+  private levels={lamp:0,drone:0,synapse:0};
   private beds:Partial<Record<keyof typeof BEDS,BedMotor>>={};
   private opening:Promise<void>|null=null;
   private queued:{cue:ActOneFxCue;at:number}|null=null;
@@ -245,7 +295,7 @@ export class ActOneAudio {
         const Audio=host.AudioContext??host.webkitAudioContext;if(!Audio)return;
         const ctx=new Audio();this.context=ctx;this.noise=null;
         const mix=ctx.createBiquadFilter(),master=ctx.createGain();
-        mix.type='lowpass';mix.Q.value=.65;mix.frequency.value=this.slowed?720:5000;
+        mix.type='lowpass';mix.Q.value=.65;mix.frequency.value=this.slowed?400:5000;
         master.gain.value=this.paused?0:this.volume*MASTER*(this.slowed?.68:1);
         mix.connect(master);master.connect(ctx.destination);this.mix=mix;this.master=master;
       }
@@ -278,7 +328,10 @@ export class ActOneAudio {
   setChrono(active:boolean):void{
     if(this.slowed===!!active)return;
     this.slowed=!!active;this.nextBeat=this.sceneClock;
-    this.remix();if(this.slowed)this.heart();
+    this.levels.synapse=this.slowed?1:0;
+    this.remix();this.updateBeds();
+    if(this.slowed){this.play('chrono-on');this.heart();}
+    else this.play('chrono-off');
   }
   /** Call with the fixed presentation clock, not real time; no timer can play through pause. */
   setAmbience(o:ActOneAmbience):void{
@@ -295,15 +348,15 @@ export class ActOneAudio {
       this.context.state!=='running'||this.muted||this.paused||this.volume<=0)return;
     this.nextBeat=this.sceneClock+830;
     try{
-      this.sound(0,.15,.10,68,43,'sine',.020);
-      this.sound(.16,.14,.067,59,39,'sine',.019);
+      this.sound(0,.15,.30,94,47,'sine',.014,true);
+      this.sound(.155,.14,.18,108,53,'triangle',.014,true);
     }catch{/* optional physical output */}
   }
   private updateBeds(){
     const c=this.context,mix=this.mix;
     if(!c||!mix||c.state!=='running'||!this.armed)return;
     const enabled=!this.paused&&!this.muted&&this.volume>0;
-    for(const key of ['lamp','drone'] as const){
+    for(const key of ['lamp','drone','synapse'] as const){
       const p=BEDS[key],level=enabled?Math.round(this.levels[key]*16)/16:0,old=this.beds[key];
       try{
         if(!level){
@@ -326,7 +379,7 @@ export class ActOneAudio {
     if(!this.context||!this.mix||!this.master)return;
     const now=this.context.currentTime;
     try{
-      this.mix.frequency.setTargetAtTime(this.slowed?720:5000,now,.035);
+      this.mix.frequency.setTargetAtTime(this.slowed?400:5000,now,this.slowed?.017:.042);
       this.master.gain.setTargetAtTime(this.muted||this.paused?0:this.volume*MASTER*(this.slowed?.68:1),now,.025);
     }catch{/* closing a context is safe and silent */}
   }
@@ -337,7 +390,7 @@ export class ActOneAudio {
     for(let i=0;i<n;i++){state=(Math.imul(1664525,state)+1013904223)>>>0;v[i]=(state/2147483648-1)*.88;}
     return this.noise=b;
   }
-  private sound(offset:number,len:number,volume:number,from:number,to:number,kind:OscillatorType|'noise',rise=.012):void{
+  private sound(offset:number,len:number,volume:number,from:number,to:number,kind:OscillatorType|'noise',rise=.012,internal=false):void{
     const c=this.context!,at=c.currentTime+offset,env=c.createGain();let tone:BiquadFilterNode|undefined;
     let source:Source;
     if(kind==='noise'){
@@ -350,9 +403,10 @@ export class ActOneAudio {
       osc.frequency.exponentialRampToValueAtTime(to,at+len);source=osc;osc.connect(env);
     }
     env.gain.setValueAtTime(.0001,at);
-    env.gain.exponentialRampToValueAtTime(volume,at+Math.min(rise,len*.36));
+    env.gain.exponentialRampToValueAtTime(volume,at+Math.min(rise,len*.82));
     env.gain.exponentialRampToValueAtTime(.0001,at+len);
-    env.connect(this.mix!);
+    // Body-conducted implant/heartbeat bypasses only the world filter; mute, pause and master volume still apply.
+    env.connect(internal?this.master!:this.mix!);
     const voice={source,envelope:env,tone};this.voices.add(voice);
     source.onended=()=>this.release(voice);
     try{source.start(at);source.stop(at+len+.008);}catch{this.release(voice);}
@@ -385,13 +439,26 @@ export class ActOneAudio {
           this.sound(.42,1.22,.054,625,603,'sine',.17);break;
         case 'blast':this.sound(0,1.17,.31,410,95,'noise',.073);this.sound(.027,1.23,.27,103,36,'sine',.061);
           this.sound(.27,.73,.060,1250,450,'noise',.11);break;
-        case 'chrono-on':this.sound(0,.20,.10,349,141,'sine');break;
-        case 'chrono-off':this.sound(0,.17,.09,148,294,'sine');break;
+        case 'chrono-on':
+          this.sound(0,.18,.21,220,2100,'noise',.145,true);
+          this.sound(.026,.17,.12,151,422,'sine',.113,true);
+          this.sound(.15,.15,.16,132,48,'sine',.005,true);break;
+        case 'chrono-off':this.sound(0,.12,.10,207,486,'triangle',.013,true);break;
         case 'dash':this.sound(0,.15,.12,930,370,'noise');break;
         case 'lethal':this.sound(0,.13,.16,1380,240,'noise');this.sound(.015,.13,.14,161,67,'triangle');break;
         case 'stun':this.sound(0,.12,.092,428,184,'triangle');this.sound(.030,.12,.09,435,782,'sine');break;
-        case 'deflect':this.sound(0,.17,.10,1110,452,'triangle');this.sound(.018,.11,.10,1760,930,'sine');break;
+        case 'deflect':this.sound(0,.16,.17,1150,640,'triangle',.003);this.sound(.012,.18,.12,1880,1380,'sine',.004);
+          this.sound(0,.13,.16,510,312,'sine',.004,this.slowed);break;
         case 'evidence':this.sound(0,.17,.10,392,405,'sine');this.sound(.11,.25,.084,594,587,'triangle');break;
+        case 'door-tear':this.sound(0,.14,.22,1630,310,'noise',.003);this.sound(.012,.22,.22,154,51,'triangle',.005);break;
+        case 'door-thud':this.sound(0,.17,.23,109,49,'sine',.005);this.sound(.006,.11,.20,780,174,'noise',.003);break;
+        case 'latch':this.sound(0,.075,.11,590,164,'triangle',.004);break;
+        case 'prop-lift':this.sound(0,.063,.079,950,743,'sine',.004);break;
+        case 'prop-spin':this.sound(0,.118,.111,780,1450,'noise',.06);break;
+        case 'prop-clang':this.sound(0,.10,.17,980,408,'triangle',.003);this.sound(.03,.12,.06,1166,902,'sine',.005);break;
+        case 'prop-break':this.sound(0,.078,.14,2210,428,'noise',.003);this.sound(.032,.095,.077,1288,770,'triangle',.004);break;
+        case 'clash':this.sound(0,.17,.20,1110,625,'triangle',.003);this.sound(.014,.22,.15,1504,990,'sine',.004);this.sound(.01,.13,.15,330,216,'sine',.003);break;
+        case 'boot-scrape':this.sound(0,.10,.06,720,240,'noise',.01);break;
         case 'foot-asphalt':this.sound(0,.062,.071,754,198,'noise',.004);this.sound(.012,.081,.047,1470,340,'noise');break;
         case 'foot-heat':this.sound(0,.061,.067,352,104,'noise',.004);this.sound(.007,.11,.049,428,159,'triangle',.006);break;
         case 'land-heat':this.sound(0,.10,.11,570,110,'noise',.004);this.sound(.014,.13,.089,134,57,'triangle',.008);break;
