@@ -1,14 +1,15 @@
 /** Act I chamber props. Distances are native canvas pixels; times are 60 Hz world ticks.
  * Plain JSON is the checkpoint format. No timers, random calls or DOM dependencies. */
+import {applyGuardImpulse,type WallMark} from './act-one-body.ts';
 import {COMBAT_ROOMS} from './act-one-combat.ts';
 import type {CombatEvent,CombatGuard,CombatInput,CombatState,Facing,GuardSeed} from './act-one-combat.ts';
 
-export type EnvironmentEventType='door-breach'|'door-impact'|'door-open'|'prop-pickup'|'prop-throw'|'prop-hit'|'prop-break'|'steam';
+export type EnvironmentEventType='door-breach'|'door-impact'|'door-open'|'prop-pickup'|'prop-throw'|'prop-hit'|'prop-break'|'steam'|'body-wall'|'domino';
 export type PropKind='bottle'|'wrench'|'pipe';
 export type EnvProp={id:string;kind:PropKind;state:'floor'|'held'|'flying'|'spent';x:number;y:number;vx:number;vy:number;angle:number;spin:number;age:number;skipCover:number};
 export type EnvDoor={id:string;x:number;y:number;h:number;state:'closed'|'open'|'flying'|'broken';dir:Facing;age:number;victims:string[]};
 export type EnvValve={id:string;x:number;y:number;spent:boolean;steamTicks:number};
-export type RoomEnv={doors:EnvDoor[];props:EnvProp[];valves:EnvValve[];held:string|null;heldAt:number;noises:{x:number;y:number;age:number;radius:number}[];previousX:number|null};
+export type RoomEnv={wallMarks?:WallMark[];doors:EnvDoor[];props:EnvProp[];valves:EnvValve[];held:string|null;heldAt:number;noises:{x:number;y:number;age:number;radius:number}[];previousX:number|null};
 type V={x:number;y:number};type Rect=V&{w:number;h:number};
 type Layout={door:readonly [number,number];valve:readonly [number,number];props:readonly (readonly [PropKind,number,number])[]};
 const SETS:readonly Layout[]=[
@@ -21,7 +22,7 @@ const SETS:readonly Layout[]=[
 ];
 export function createEnv(room:number):RoomEnv{
  const seed=SETS[room];if(!seed)throw new RangeError('Unknown Heat room');
- return {doors:[{id:'leaf-'+room,x:seed.door[0],y:seed.door[1],h:39,state:'closed',dir:1,age:0,victims:[]}],
+ return {wallMarks:[],doors:[{id:'leaf-'+room,x:seed.door[0],y:seed.door[1],h:39,state:'closed',dir:1,age:0,victims:[]}],
  props:seed.props.map(([kind,x,floor],n)=>({id:'loose-'+room+'-'+n,kind,x,y:floor-3,state:'floor',vx:0,vy:0,angle:0,spin:0,age:0,skipCover:-1})),
  valves:[{id:'steam-'+room,x:seed.valve[0],y:seed.valve[1],spent:false,steamTicks:0}],held:null,heldAt:0,noises:[],previousX:null};
 }
@@ -70,11 +71,6 @@ const STEAM_LIFE=240;
 export function isSteamObscured(s:CombatState,x:number,y:number):boolean{
  return !!s.env?.valves.some(v=>v.steamTicks>0&&((x-v.x-3)/46)**2+((y-v.y+6)/32)**2<=1);
 }
-// Temporary stuns never create victims for the case file.
-function stagger(s:CombatState,g:CombatGuard,ticks:number,dir:Facing,force:number,shield:boolean){
- g.stunTicks=Math.max(g.stunTicks||0,ticks);if(g.kind==='warden'&&shield)g.shieldOpenTicks=Math.max(g.shieldOpenTicks||0,ticks);
- g.mode='recovery';g.timer=14;g.plateSpent=false;g.x=clamp(g.x+dir*force,9,COMBAT_ROOMS[s.room].width-9);g.lastX=s.player.x;g.alert=Math.max(g.alert,52);
-}
 function noise(s:CombatState,x:number,y:number,radius:number){
  const n=s.env.noises;if(n.length>=8)n.shift();n.push({x,y,age:0,radius});
  let best:CombatGuard|undefined,dist=radius;
@@ -82,8 +78,12 @@ function noise(s:CombatState,x:number,y:number,radius:number){
  if(best){best.mode='investigate';best.lastX=x;best.facing=sign(x-best.x,best.facing);best.alert=Math.max(best.alert,39);best.lookDelay=6;best.timer=105;}
 }
 function swingTouches(s:CombatState,x:number,y:number,radius:number){
- const p=s.player;if(p.attackTicks<10)return false;
- const ax=p.attackX,ay=p.attackY,dx=x-p.x,dy=y-(p.y-(p.crouched?10:16)),t=clamp(dx*ax+dy*ay,0,32);
+ const p=s.player,live=p.attackPhase==='active';
+ // Accept a still-pending old swing when replaying a v0.10 cassette.
+ if(!live&&!(p.attackTicks>=11&&(p.attackPhase===undefined||p.attackPhase==='idle')))return false;
+ const ax=p.attackX,ay=p.attackY,px=live?p.strokeFromX:p.x,py=live?p.strokeFromY:p.y-(p.crouched?10:16);
+ const dx=x-px,dy=y-py,advance=live?Math.max(0,(p.x-px)*ax+(p.y-(p.crouched?10:16)-py)*ay):0;
+ const t=clamp(dx*ax+dy*ay,0,live?advance+12:32);
  return Math.hypot(dx-t*ax,dy-t*ay)<=radius;
 }
 function releaseProp(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
@@ -119,7 +119,7 @@ function propImpact(s:CombatState,q:EnvProp,dt:number,out:CombatEvent[]){
   if(guard){
    const block=guard.kind==='warden'&&guard.facing===-dir&&y>guard.y-18&&guard.shieldOpenTicks<=0;
    if(block)out.push({type:'block',id:guard.id,x,y,dx:dir,dy:0,facing:dir});
-   else{stagger(s,guard,120,dir,4,true);out.push({type:'prop-hit',x,y,id:guard.id,dx:dir,dy:0,facing:dir});}
+   else{applyGuardImpulse(s,guard,dir*2.45,-1.7,{stun:120,openShield:true});out.push({type:'prop-hit',x,y,id:guard.id,dx:dir,dy:0,facing:dir});}
   }
   out.push({type:'prop-break',x,y,id:q.id,facing:dir});noise(s,x,y,q.kind==='bottle'?116:106);
  }else{q.x=nx;q.y=ny;q.vy+=.070*dt;}
@@ -131,6 +131,22 @@ function settleProp(s:CombatState,q:EnvProp,dt:number){
  if(q.vy>=0)for(const pl of r.platforms)if(nx>=pl.x&&nx<=pl.x+pl.w&&oldY<=pl.y-2+.02&&q.y>=pl.y-2)support=Math.min(support,pl.y-2);
  if(q.y>=support){q.y=support;q.vx=q.vy=0;q.angle=0;}
 }
+function launchDoor(s:CombatState,d:EnvDoor,side:Facing,out:CombatEvent[]){
+ d.state='flying';d.dir=side;d.age=0;
+ out.push({type:'door-breach',x:d.x,y:d.y-18,id:d.id,facing:side,dx:side,dy:0});noise(s,d.x,d.y-14,96);
+}
+/** A heavy pulse may tear down a closed leaf, never a door behind a nearer
+ * crate, solid wall or actor. Pellets hitting the same leaf emit one breach. */
+export function breachWithPulse(s:CombatState,ax:number,ay:number,bx:number,by:number,out:CombatEvent[]):boolean{
+ if(!Number.isFinite(ax+ay+bx+by)||Math.abs(bx-ax)<.001)return false;
+ let first=Infinity,leaf:EnvDoor|undefined;
+ for(const d of s.env.doors){if(d.state!=='closed')continue;const t=contact(ax,ay,bx,by,bounds(d));if(t<first){first=t;leaf=d;}}
+ if(!leaf)return false;const r=COMBAT_ROOMS[s.room];
+ for(const solid of [...r.walls,...r.cover])if(contact(ax,ay,bx,by,solid)<first)return false;
+ for(const g of s.guards){if(g.mode==='down')continue;const prone=g.stunTicks>0,h=prone?9:30,w=prone?20:12;
+  if(contact(ax,ay,bx,by,{x:g.x-w/2,y:g.y-h,w,h})<first)return false;}
+ launchDoor(s,leaf,sign(bx-ax,1),out);return true;
+}
 function updateDoors(s:CombatState,prev:number,dt:number,out:CombatEvent[]){
  const p=s.player;
  for(const d of s.env.doors){
@@ -141,8 +157,7 @@ function updateDoors(s:CombatState,prev:number,dt:number,out:CombatEvent[]){
    const slide=touch&&p.dashTicks>0&&p.dashFacing===side&&Math.abs(d.x-p.x)<18;
    const aimed=across&&(swingTouches(s,d.x,clamp(p.y-15,d.y-d.h+3,d.y-2),6)||swingTouches(s,d.x,d.y-d.h*.75,5));
    if(slide||aimed){
-    d.state='flying';d.dir=side;d.age=0;
-    out.push({type:'door-breach',x:d.x,y:d.y-18,id:d.id,facing:side,dx:side,dy:0});noise(s,d.x,d.y-14,96);
+    launchDoor(s,d,side,out);
    }else if(touch){p.x=target;p.vx=0;}
   }
   if(d.state!=='flying')continue;d.age+=dt;
@@ -150,7 +165,7 @@ function updateDoors(s:CombatState,prev:number,dt:number,out:CombatEvent[]){
   for(const g of s.guards){
    if(g.mode==='down'||d.victims.includes(g.id)||!near(g.y,d.y,19))continue;
    const dist=(g.x-d.x)*d.dir;if(dist<1||dist>reach+4)continue;
-   d.victims.push(g.id);stagger(s,g,122,d.dir,6,false);
+   d.victims.push(g.id);applyGuardImpulse(s,g,d.dir*3.15,-2.15,{stun:122});
    out.push({type:'door-impact',x:g.x,y:g.y-14,id:g.id,facing:d.dir,dx:d.dir,dy:0});
   }
   if(d.age>=16){d.state='broken';d.age=16;}
@@ -158,7 +173,9 @@ function updateDoors(s:CombatState,prev:number,dt:number,out:CombatEvent[]){
 }
 export function stepEnv(s:CombatState,i:Partial<CombatInput>,pressedThrow:boolean,dt:number,out:CombatEvent[]):void{
  const e=s.env,p=s.player;if(!e||!Number.isFinite(dt)||dt<=0)return;
- const prev=e.previousX!==null&&Math.abs(e.previousX-p.x)<18?e.previousX:p.x-p.vx;
+ // A lunge can span more than one door width in a single frame. Test
+ // from its real previous sole, not the far side of the closed partition.
+ const prev=e.previousX!==null&&Math.abs(e.previousX-p.x)<80?e.previousX:p.x-p.vx;
  updateDoors(s,prev,dt,out);e.previousX=p.x;
  for(const n of e.noises)n.age+=dt;
  if(e.noises.length)e.noises=e.noises.filter(n=>n.age<31);

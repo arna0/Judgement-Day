@@ -194,7 +194,7 @@ async function hackSecurity(page,held,chip,room){
  await setInput(page,held,{right:true});
  await stageUntil(page,s=>s.chapter==='heat'&&combatInteraction(s.combat)==='hack',90,48);
  await setInput(page,held,{});
- const cue=await page.locator('#a1-cue').innerText();assert.match(cue,/отключить охрану/i);assert.match(cue,/удержива(?:й|ть)/i);
+ const cue=await page.locator('#a1-action-text').textContent();assert.match(cue,/отключить охрану/i);assert.match(cue,/удержива(?:й|ть)/i);
  await setInput(page,held,{interact:true});await advance(page,608);
  let got=await snap(page);
  assert.ok(got.combat.panel.progress>.40&&got.combat.panel.progress<.83&&!got.combat.panel.disabled,
@@ -245,7 +245,7 @@ async function defeatDroneFromCheckpoint(origin,method){
    const dir=!high?1:Math.abs(dx)>10?Math.sign(dx):0;
    const jump=hero.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>hero.x>=a&&hero.x<=b);
    await setInput(p,held,{right:dir>0,left:dir<0,jump});
-   if(strike){await p.mouse.move(box.x+(d.x-combatCameraX(c))*box.width/384,box.y+d.y*box.height/216);await p.mouse.down({button:'left'});swung=true;}
+   if(strike){const v=down.view;await p.mouse.move(box.x+((d.x-v.camera)*v.width/384+v.left)*box.width/384,box.y+(d.y*v.height/216+v.top)*box.height/216);await p.mouse.down({button:'left'});swung=true;}
    const before=c.tick;await raf(1);if(strike)await p.mouse.up({button:'left'});
    down=await snap(p);assert.equal(down.chapter,'heat','repeatable route must not slip');
    assert.equal(down.combat.tick,before+1,'browser receives exactly one deterministic frame');

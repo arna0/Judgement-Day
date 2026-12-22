@@ -1,6 +1,7 @@
 /** Кассета I • Canvas-only art for the fictional Vector sentries and their wall panel.
  * All positions are world-space centers. Only the simulation moves bodies or changes state.
  */
+import {DEEP_COMBAT_TUNING as T} from './types/contracts.ts';
 import type { DroneAlert, DroneVisual, SecurityPanelVisual } from './types/contracts.ts';
 
 type Pen=CanvasRenderingContext2D;
@@ -99,7 +100,7 @@ function aim(c:Pen,d:D,camera:number,reduced:boolean,w:number,h:number,base:numb
  if(disabled(d)||d.alert!=='alert'||d.laserTicks<=0||!finite(d.targetX,d.targetY))return;
  const x=Math.round(d.x-camera)+d.facing*muzzleX,y=Math.round(d.y)+muzzleY;
  const tx=Math.round(d.targetX-camera),ty=Math.round(d.targetY);
- let lock=1-clamp(d.laserTicks/24,0,1);
+ let lock=1-clamp(d.laserTicks/T.rangedTellFrames,0,1);
  if(reduced)lock=.56;
  c.globalCompositeOperation='lighter';
  c.globalAlpha=base*(.38+lock*.3);
@@ -134,7 +135,7 @@ function wreck(c:Pen,d:D,x:number,y:number,tick:number,reduce:boolean,base:numbe
    r(c,'#5994ec',px,py,3,1);r(c,'#8cddf3',px+1,py-2,1,2);
    r(c,'#c4f5ff',px+2,py-3,2,1);
   }
- }else if(d.disabled==='blade'||d.disabled==='deflect'){
+ }else if(d.disabled==='blade'||d.disabled==='deflect'||d.disabled==='pulse'){
   // The combat effects layer owns the impact and room illumination; only wreckage lives here.
   for(let i=0;i<4;i++){
    const t=reduce?8+i*6:mod(age+11+i*13,46),dy=3+Math.round(t*.44);
@@ -175,7 +176,7 @@ function paintBody(c:Pen,d:D,camera:number,tick:number,reduced:boolean,w:number,
  const look=d.facing,mx=x+look*muzzleX,my=y+muzzleY,ey=y+1;
  if(dead){
   if(d.disabled==='emp')r(c,'#5175ab',mx-look,ey);
-  if(d.disabled==='blade'||d.disabled==='deflect')r(c,'#704930',mx-look,ey);
+  if(d.disabled==='blade'||d.disabled==='deflect'||d.disabled==='pulse')r(c,'#704930',mx-look,ey);
   return;
  }
  const ink=colors[d.alert as Ink],twinkle=reduced||mod(Math.floor(tick)+Math.round(d.x),54)<39;
@@ -188,7 +189,7 @@ function paintBody(c:Pen,d:D,camera:number,tick:number,reduced:boolean,w:number,
  alertBadge(c,d.alert as Ink,x,y);
  if(d.alert==='alert'&&d.laserTicks>0){
   // One hard opening glint + small locked emitter. No full-frame flash, no camera shake here.
-  const flash=!reduced&&d.laserTicks>=21;
+  const flash=!reduced&&d.laserTicks>=T.rangedTellFrames-3;
   r(c,flash?'#fff6e6':'#f9aaa1',mx,my);
   if(flash){
    r(c,'#ffdfcc',mx-2,my,5,1);r(c,'#ffdfcc',mx,my-2,1,5);

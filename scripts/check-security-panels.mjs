@@ -24,7 +24,7 @@ try{
   const snap=()=>p.evaluate(()=>window.judgementCassette);
   const before=await snap();assert.equal(before.combat.room,room);
   assert.ok(before.combat.drones.length&&before.combat.panel);
-  const cue=await p.locator('#a1-cue').innerText();assert.match(cue,/отключить охрану/i);assert.match(cue,/удержива(?:й|ть)/i);
+  const cue=await p.locator('#a1-action-text').textContent();assert.match(cue,/отключить охрану/i);assert.match(cue,/удержива(?:й|ть)/i);
   await p.keyboard.down('KeyE');await p.clock.runFor(440);
   const mid=await snap();assert.ok(mid.combat.panel.progress>.26&&mid.combat.panel.progress<.65);
   assert.equal(mid.combat.panel.disabled,false);

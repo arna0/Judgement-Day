@@ -158,10 +158,24 @@ function ember(c:Pen,s:CombatState,cam:number,reduced:boolean){
   c.globalAlpha=a*.36*(1-t);r(c,'#a7a5ae',x+dir*(4+drift),y-2-t*13,t>.5?2:1,2);
  }c.globalAlpha=a;
 }
+// Authored walls retain their exact design. A collision lays down a native
+// 3–6px scuff on that specific wall for the current attempt, never on the HUD.
+function wallMarks(c:Pen,s:CombatState,cam:number,reduced:boolean){
+ for(const m of s.env.wallMarks??[]){
+  const x=m.x-cam,v=-m.dir,age=Math.max(0,s.worldTime-m.born);if(!at(x,-8,392))continue;
+  const dark=m.lethal?'#572d40':'#37495b',light=m.lethal?'#ad5e60':'#75a6ad';
+  line(c,dark,x,m.y-3,x+v,m.y);line(c,dark,x+v,m.y,x+v*2,m.y+3);r(c,light,x+v,m.y-1,1,2);
+  r(c,dark,x+v*2,m.y+4,1,1);
+  if(age<11&&!reduced){
+   const bright=m.lethal?'#d88778':'#b4e9e7',dx=1+Math.floor(age*.63),spread=Math.floor(age*.29);
+   r(c,bright,x+v*dx,m.y-2-spread,2,1);r(c,light,x+v*(dx+2),m.y+1+spread,1,1);
+  }
+ }
+}
 export function paintCombatEnvironment(c:Pen,s:CombatState,camera:number,reduced=false):void{
  if(!s.env)return;const cam=Math.round(camera);
  c.save();try{
-  c.imageSmoothingEnabled=false;ribs(c,s,cam);leaks(c,s,cam,reduced);
+  c.imageSmoothingEnabled=false;ribs(c,s,cam);leaks(c,s,cam,reduced);wallMarks(c,s,cam,reduced);
   if(s.room===2){relayShutter(c,s,cam,false,reduced);looseReceipt(c,s,cam,reduced);}
   if(s.room===3)keepsake(c,s,cam,reduced);
   for(const v of s.env.valves){valve(c,v,cam,reduced?0:s.worldTime);mist(c,v,cam,false,reduced);}
@@ -180,7 +194,7 @@ export function paintCombatEnvironmentFront(c:Pen,s:CombatState,camera:number,re
   for(const v of s.env.valves)mist(c,v,cam,true,reduced);
   for(const n of s.env.noises)ring(c,n.x-cam,n.y,n.age,n.radius,reduced);
   for(const g of s.guards)if(g.stunTicks>0&&g.mode!=='down'&&at(g.x-cam)){
-   const x=Math.round(g.x-cam),y=g.y-34,phase=reduced?0:Math.floor(mod(s.worldTime/6,4));r(c,'#a6ccc6',x-5+phase,y,2,1);r(c,'#e3c286',x+4-phase,y-3,2,1);
+   const x=Math.round(g.x-cam),y=g.y-(g.body?.state==='airborne'?22:14),phase=reduced?0:Math.floor(mod(s.worldTime/6,4));r(c,'#a6ccc6',x-5+phase,y,2,1);r(c,'#e3c286',x+4-phase,y-3,2,1);
   }
  }finally{c.restore();}
 }

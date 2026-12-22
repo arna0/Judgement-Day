@@ -14,8 +14,11 @@ function encounter(chip){
  const until=(f,ctrl,n=900)=>{for(let i=0;i<n&&!f();i++)step(typeof ctrl==='function'?ctrl():ctrl);assert(f())};
  until(()=>s.room===2,()=>{const x=s.player.x;return {right:true,crouch:s.room===0&&x>118&&x<169,dash:s.room===1&&x>207&&x<215,interact:s.room===0&&combatInteraction(s)==='open-door'||x>=COMBAT_ROOMS[s.room].exitX-25}},1100);
  until(()=>s.player.x>=131,{right:true});until(()=>s.panel.disabled,{interact:true});step({});
- until(()=>s.player.x>=154,{right:true});step({interact:true});step({});until(()=>s.player.x>=200,{right:true});step({attack:true,aimX:1,aimY:0});
- const g=s.guards.find(g=>g.id==='relay-02');until(()=>g.mode==='windup'&&g.timer<=7,{},160);return s;
+ until(()=>s.player.x>=154,{right:true});step({interact:true});step({});until(()=>s.player.x>=188,{right:true});step({attack:true,aimX:1,aimY:0});
+ until(()=>s.env.doors[0].victims.includes('relay-01'),{},30);until(()=>s.player.x>=217,{right:true});
+ // The new active lunge moves Marat past the old firing mark. Use the actual
+ // surviving marksman's tell, not a cached X from the earlier, stationary swing.
+ const g=s.guards.find(g=>g.id==='relay-02');until(()=>g.mode==='windup',{},180);return s;
 }
 const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM||'/tmp/chromium',args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
 async function measure(chip){
@@ -40,10 +43,10 @@ async function measure(chip){
   });
   // Park the sight before the shot; the browser, not this driver, runs the clock.
   const r=await p.locator('#a1-screen').boundingBox();
-  async function aimAt(x,y){const s=await state(),cam=Math.floor(Math.max(0,Math.min(COMBAT_ROOMS[2].width-384,s.combat.player.x-150)));await p.mouse.move(r.x+(x-cam)*r.width/384,r.y+y*r.height/216)}
+  async function aimAt(x,y){const {view:v}=await state();await p.mouse.move(r.x+((x-v.camera)*v.width/384+v.left)*r.width/384,r.y+(y*v.height/216+v.top)*r.height/216)}
   const shooter=c.guards.find(g=>g.id==='relay-02');await aimAt(shooter.x,shooter.y-18);
   await wait(()=>{const c=window.judgementCassette.combat;return c.projectiles.some(v=>v.owner==='relay-02'&&!v.reflected&&v.x-c.player.x<29)});
-  await p.mouse.click(r.x+((shooter.x-Math.floor(c.player.x-150))*r.width/384),r.y+(shooter.y-18)*r.height/216);
+  await aimAt(shooter.x,shooter.y-18);await p.mouse.down();await p.mouse.up();
   await wait(()=>window.judgementCassette.events.some(e=>e.type==='parry'));await p.keyboard.down('KeyD');
   await wait(()=>{const c=window.judgementCassette.combat;return c.guards.find(g=>g.id==='relay-shield').x-c.player.x<59});await p.keyboard.press('KeyQ');
   await wait(()=>window.judgementCassette.combat.player.x>=354);await p.keyboard.up('ShiftLeft');

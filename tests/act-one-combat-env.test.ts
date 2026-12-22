@@ -108,7 +108,12 @@ test('actual controller: shutter stun → Chrono → a returned shot reaches the
   until(()=>s.room===2,()=>{const x=s.player.x,r=COMBAT_ROOMS[s.room];return {right:true,crouch:s.room===0&&x>118&&x<169,dash:s.room===1&&x>207&&x<215,interact:combatInteraction(s)==='open-door'||x>=r.exitX-25};},1100);
   until(()=>s.player.x>=131,{right:true});until(()=>!!s.panel?.disabled,{interact:true});step();
   until(()=>s.player.x>=154,{right:true});step({interact:true});step();assert.equal(s.env.held,'loose-2-0');
-  until(()=>s.player.x>=200,{right:true});step({attack:true,aimX:1,aimY:0});
+  // Start the new 48px lunge from the bottle-side seam, not from the old
+  // stationary strike's contact point inside the heavy's warning radius.
+  until(()=>s.player.x>=182,{right:true});
+  const windup=step({attack:true,aimX:1,aimY:0});assert.ok(windup.some(e=>e.type==='attack'));
+  assert.ok(!windup.some(e=>e.type==='door-impact'),'startup only');
+  until(()=>log.some(e=>e.type==='door-impact'&&e.id==='relay-01'),{},5);
   assert.ok(log.some(e=>e.type==='door-impact'&&e.id==='relay-01'));assert.ok(!s.chronoActive);
   const marks=s.guards.find(g=>g.id==='relay-02')!,heavy=s.guards.find(g=>g.id==='relay-shield')!;
   until(()=>marks.mode==='windup'&&marks.timer<=5,{},150);

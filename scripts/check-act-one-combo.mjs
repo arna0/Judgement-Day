@@ -50,9 +50,9 @@ class Run{
   if(out)await this.p.screenshot({path:join(out,this.chip+'-'+tag+'.png'),animations:'allow'});
  }
  async aim(x,y){
-  const s=await get(this.p),room=COMBAT_ROOMS[s.combat.room],cam=Math.floor(Math.max(0,Math.min(room.width-384,s.combat.player.x-150)));
+  const s=await get(this.p),v=s.view;
   const rect=await this.p.locator('#a1-screen').boundingBox();
-  await this.p.mouse.move(rect.x+(x-cam)*rect.width/384,rect.y+y*rect.height/216);
+  await this.p.mouse.move(rect.x+((x-v.camera)*v.width/384+v.left)*rect.width/384,rect.y+(y*v.height/216+v.top)*rect.height/216);
  }
  async walkUntil(f,tag){await this.key('KeyD',true);const s=await this.wait(f,700,2,tag);await this.key('KeyD',false);return s}
  async record(){if(!movie)return;if(!fixture)assert.equal((await get(this.p)).combat.room,2);await mkdir(join(tmp,this.chip));this.first=this.t}
@@ -98,14 +98,17 @@ async function chain(m){
  await m.key('KeyE',true);await m.wait(s=>s.combat.panel.disabled,80,2,'disable relay security');await m.key('KeyE',false);await m.raf(10);
  await m.walkUntil(s=>combatInteraction(s.combat)==='pickup','bottle');
  await m.press('KeyE');assert((await get(p)).combat.env.held,'actual E picked up bottle');
- await m.walkUntil(s=>s.combat.player.x>=188,'reach lower relay door');
+ await m.walkUntil(s=>s.combat.player.x>=181,'align the 48px lunge with the relay door');
  await m.aim(211,168);await m.button('left',true);await m.raf(1);await m.button('left',false);
  const breach=await m.wait(s=>seen(s,'door-impact','relay-01'),40,1,'knock first guard with door');await m.mark('breach',breach);
  assert(breach.combat.env.doors[0].victims.includes('relay-01'));assert.equal(breach.stat.stuns,before.stuns,'temporary knockdown is not case-file KO');
  // Press and hold the actual right mouse button. LMB must coexist as another
  // native edge; relying only on pointerdown would silently lose this parry.
- await m.walkUntil(s=>s.combat.player.x>=217,'position for returning the shot');
- await m.wait(s=>s.combat.guards.find(g=>g.id==='relay-02')?.mode==='windup',180,1,'see the red sight before engaging Chrono');
+ const domino=await m.wait(s=>seen(s,'domino','relay-02'),65,1,'the knocked guard topples the shooter');await m.mark('domino',domino);
+ const wall=await m.wait(s=>seen(s,'body-wall','relay-02'),35,1,'a body meets the crate face');await m.mark('wall',wall);
+ // Let the temporary stun expire. Commit only a real parry into a locked,
+ // genuinely launched pulse, never a close-range swipe disguised as a return.
+ await m.wait(s=>{const g=s.combat.guards.find(g=>g.id==='relay-02');return g?.mode==='windup'&&g.timer<=6},180,1,'see the red sight before engaging Chrono');
  await m.button('right',true);await m.raf(1);let s=await get(p);assert(s.combat.chronoActive);await m.mark('chrono',s);
  // Let the patrol acquire a target naturally; keep moving while time is slowed,
  // then wait at a viable parry position. Real 60 Hz inputs, no actor teleports.
@@ -134,7 +137,7 @@ async function chain(m){
  const fog=await m.wait(s=>seen(s,'steam','steam-2'),30,1,'steam relief cover');await m.mark('fog',fog);
  await m.raf(75);assert.equal((await get(p)).stat.retries,before.retries);
  
- const times=['breach','chrono','parry','slide'].map(k=>m.trace[k].at);assert(times.every((n,i)=>!i||n>times[i-1]));
+ const times=['breach','domino','wall','chrono','parry','slide'].map(k=>m.trace[k].at);assert(times.every((n,i)=>!i||n>times[i-1]));
  return {room:'Щитовая',chip:m.chip,trace:m.trace,outcome:result.combat.guards.find(g=>g.id==='relay-02').defeat,hitBy:returned.via,before,after:s.stat};
 }
 const manifest={source:hash,fixture,passes:[]};

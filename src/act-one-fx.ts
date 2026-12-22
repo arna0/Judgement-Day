@@ -6,7 +6,7 @@ export const ACT_ONE_FX_MS = {
 export const ACT_ONE_FOLEY = [
   'foot-asphalt','foot-heat','land-heat','splash','steam','table-slam','cup-ring','paper','pen-click',
   'glasses','lamp','ptsd-flash','shot-tell','shot','laser','drone-shot','emp','drone-fall','drone-floor',
-  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape',
+  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape','shotgun','smg','pistol','empty-click',
 ] as const;
 export type ActOneSceneCue = keyof typeof ACT_ONE_FX_MS;
 export type ActOneFoleyCue = typeof ACT_ONE_FOLEY[number];
@@ -264,7 +264,7 @@ export function paintActOneFx(c:Brush,o:ActOneFxOptions):void {
 }
 
 type Source = AudioBufferSourceNode|OscillatorNode;
-type RunningVoice = {source:Source; envelope:GainNode; tone?:BiquadFilterNode};
+type RunningVoice = {source:Source; envelope:GainNode; tone?:BiquadFilterNode;rewind?:boolean};
 const MASTER=.32;
 type BedMotor={wave:OscillatorNode;gain:GainNode;step:number};
 export type ActOneAmbience={lamp?:boolean;drone?:number;rain?:number;tape?:number;paused?:boolean;clockMs?:number};
@@ -283,6 +283,8 @@ export class ActOneAudio {
   private paused=false;
   private sceneClock=0;
   private nextBeat=0;
+  private comboTick=-1000;
+  private comboRun=0;
   private levels={lamp:0,drone:0,synapse:0,rain:0,tape:0};
   private textureBeds:Partial<Record<'rain'|'tape',{source:AudioBufferSourceNode;tone:BiquadFilterNode;gain:GainNode;level:number}>>={};
   private beds:Partial<Record<keyof typeof BEDS,BedMotor>>={};
@@ -410,7 +412,7 @@ export class ActOneAudio {
     for(let i=0;i<n;i++){state=(Math.imul(1664525,state)+1013904223)>>>0;v[i]=(state/2147483648-1)*.88;}
     return this.noise=b;
   }
-  private sound(offset:number,len:number,volume:number,from:number,to:number,kind:OscillatorType|'noise',rise=.012,internal=false):void{
+  private sound(offset:number,len:number,volume:number,from:number,to:number,kind:OscillatorType|'noise',rise=.012,internal=false,rewind=false):void{
     const c=this.context!,at=c.currentTime+offset,env=c.createGain();let tone:BiquadFilterNode|undefined;
     let source:Source;
     if(kind==='noise'){
@@ -427,7 +429,7 @@ export class ActOneAudio {
     env.gain.exponentialRampToValueAtTime(.0001,at+len);
     // Body-conducted implant/heartbeat bypasses only the world filter; mute, pause and master volume still apply.
     env.connect(internal?this.master!:this.mix!);
-    const voice={source,envelope:env,tone};this.voices.add(voice);
+    const voice={source,envelope:env,tone,rewind};this.voices.add(voice);
     source.onended=()=>this.release(voice);
     try{source.start(at);source.stop(at+len+.008);}catch{this.release(voice);}
   }
@@ -442,7 +444,18 @@ export class ActOneAudio {
       this.release(voice);
     }
   }
-  play(cue:ActOneFxCue):void{
+  resetCombo():void{this.comboTick=-1000;this.comboRun=0}
+  /** This accent belongs to combat contacts only, never the next cinematic cue. */
+  playCombo(cue:'stun'|'lethal',tick:number):void{
+    if(tick===this.comboTick)return;
+    this.comboRun=tick>this.comboTick&&tick-this.comboTick<=41?Math.min(4,this.comboRun+1):0;
+    this.comboTick=tick;this.play(cue,2**(this.comboRun*.85/12));
+  }
+  stopRewind():void{
+    if(this.queued?.cue==='rewind')this.queued=null;
+    for(const v of this.voices)if(v.rewind){try{v.source.stop()}catch{}this.release(v)}
+  }
+  play(cue:ActOneFxCue,pitch=1):void{
     const c=this.context;
     if(!this.armed||!c||!this.mix||this.muted||this.paused||this.volume<=0||!isActOneFxCue(cue))return;
     if(c.state!=='running'){if(this.opening)this.queued={cue,at:performance.now()};return;}
@@ -453,8 +466,8 @@ export class ActOneAudio {
         case 'rain':this.sound(0,2.8,.12,890,550,'noise',.37);this.sound(.03,2.4,.035,86,65,'sine',.50);break;
         case 'rec':this.sound(0,.038,.21,2150,480,'noise',.003);this.sound(.036,.081,.14,240,131,'triangle');break;
         case 'stop':this.sound(0,.057,.20,690,265,'noise',.004);this.sound(.047,.135,.18,126,71,'triangle');break;
-        case 'rewind':this.sound(0,.78,.18,2300,380,'noise',.11);this.sound(.018,.57,.073,405,782,'triangle',.04);
-          this.sound(.36,.47,.067,740,152,'sine',.07);break;
+        case 'rewind':this.sound(0,.78,.18,2300,380,'noise',.11,false,true);this.sound(.018,.57,.073,405,782,'triangle',.04,false,true);
+          this.sound(.36,.47,.067,740,152,'sine',.07,false,true);break;
         case 'memory':
           // Distant two-note, breathy recollection (not a literal child's
           // recording), severed by a single descending alarm beyond the wall.
@@ -470,8 +483,8 @@ export class ActOneAudio {
           this.sound(.15,.15,.16,132,48,'sine',.005,true);break;
         case 'chrono-off':this.sound(0,.12,.10,207,486,'triangle',.013,true);break;
         case 'dash':this.sound(0,.15,.12,930,370,'noise');break;
-        case 'lethal':this.sound(0,.13,.16,1380,240,'noise');this.sound(.015,.13,.14,161,67,'triangle');break;
-        case 'stun':this.sound(0,.12,.092,428,184,'triangle');this.sound(.030,.12,.09,435,782,'sine');break;
+        case 'lethal':this.sound(0,.13,.16,1380*pitch,240*pitch,'noise');this.sound(.015,.13,.14,161*pitch,67*pitch,'triangle');break;
+        case 'stun':this.sound(0,.12,.092,428*pitch,184*pitch,'triangle');this.sound(.030,.12,.09,435*pitch,782*pitch,'sine');break;
         case 'deflect':this.sound(0,.16,.17,1150,640,'triangle',.003);this.sound(.012,.18,.12,1880,1380,'sine',.004);
           this.sound(0,.13,.16,510,312,'sine',.004,this.slowed);break;
         case 'evidence':this.sound(0,.17,.10,392,405,'sine');this.sound(.11,.25,.084,594,587,'triangle');break;
@@ -497,6 +510,10 @@ export class ActOneAudio {
         case 'lamp':this.sound(0,.77,.048,56,50,'triangle',.17);break;
         case 'ptsd-flash':this.sound(0,.34,.21,68,41,'sine',.027);this.sound(.014,.22,.106,260,153,'noise',.031);break;
         case 'shot-tell':this.sound(0,.043,.152,2070,860,'noise',.003);this.sound(.027,.069,.087,476,834,'sine',.006);break;
+        case 'shotgun':this.sound(0,.19,.24,1450,108,'noise',.003);this.sound(.005,.22,.20,119,47,'sine',.004);this.sound(.026,.11,.1,690,142,'triangle',.005);break;
+        case 'pistol':this.sound(0,.093,.19,1720,240,'noise',.003);this.sound(.009,.083,.12,208,91,'triangle',.003);break;
+        case 'smg':this.sound(0,.065,.15,1430,280,'noise',.003);this.sound(.002,.073,.08,181,88,'triangle',.003);break;
+        case 'empty-click':this.sound(0,.027,.087,1235,640,'triangle',.003);break;
         case 'shot':this.sound(0,.11,.24,1220,121,'noise',.004);this.sound(.008,.15,.122,151,62,'triangle',.008);break;
         case 'laser':this.sound(0,.38,.105,341,977,'triangle',.065);this.sound(.27,.10,.065,820,1120,'sine',.025);break;
         case 'drone-shot':this.sound(0,.10,.125,655,280,'triangle',.010);this.sound(.012,.068,.088,1830,1330,'noise',.012);break;

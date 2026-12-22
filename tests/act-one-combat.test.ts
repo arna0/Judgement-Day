@@ -11,14 +11,14 @@ test('four staged rooms, independent mutable runs and deterministic 60 Hz input'
  for(let i=0;i<110;i++){const input={right:true,crouch:i>68,jump:i===23,chrono:i>65};assert.deepEqual(stepCombat(a,input),stepCombat(b,input))}
  assert.deepEqual(a,b);a.guards[0].hp=0;assert.notEqual(b.guards[0].hp,0);
 });
-test('six-tick jump buffer, five-tick coyote, quiet cover movement, one-way drop',()=>{
+test('buffered jump, five-tick coyote, quiet cover movement, one-way drop',()=>{
  const s=createCombat('quiet');s.player.x=190;s.player.y=155;s.player.grounded=false;s.player.vy=0;s.player.coyote=4;
  assert.ok(stepCombat(s,{jump:true}).some(e=>e.type==='jump'));
  const p=s.player;p.x=32;p.y=180;p.vy=2;p.coyote=0;p.grounded=false;stepCombat(s,{});stepCombat(s,{jump:true});
  ticks(s,2);assert.ok(p.vy<0);const plank=COMBAT_ROOMS[0].platforms[0];p.x=plank.x+8;p.y=plank.y;p.vy=0;p.grounded=true;
  stepCombat(s,{});stepCombat(s,{crouch:true,jump:true});assert.ok(p.y>plank.y);ticks(s,50);assert.equal(p.y,184);
 });
-test('12 ticks of dash with held-input lock and 25% world clock but normal player',()=>{
+test('slide with held-input lock and 25% world clock but normal player',()=>{
  const a=createCombat('quiet'),b=createCombat('quiet');const e=ticks(a,20,{right:true,dash:true,chrono:true});ticks(b,20,{right:true,dash:true});
  assert.equal(e.filter(v=>v.type==='dash').length,1);assert.ok(Math.abs(a.worldTime/b.worldTime-.25)<1e-8);assert.equal(a.player.x,b.player.x);assert.ok(a.charge<100);
  ticks(a,700);assert.equal(a.charge,100);
@@ -49,7 +49,7 @@ test('a crouched operative is hidden inside a shelter; lingering in the open tri
 test('immunity lasts exactly twelve ticks; a held dash cannot retrigger',()=>{
  const s=createCombat('quiet');s.player.x=35;const p=s.player;
  for(let n=0;n<13;n++){
-  s.projectiles.push({id:n+1,owner:'sensor',x:p.x+(n<12?5.75:2),y:p.y-18,vx:0,vy:0,ttl:1.99,reflected:false});
+  s.projectiles.push({id:n+1,owner:'sensor',x:p.x+5.75,y:p.y-8,vx:0,vy:0,ttl:1.99,reflected:false});
   stepCombat(s,{right:true,dash:true});if(n<12)assert.equal(p.hp,1,`dash lost immunity on tick ${n+1}`);
  }
  assert.equal(p.hp,0);assert.equal(s.status,'slip');

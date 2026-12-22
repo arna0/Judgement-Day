@@ -1,5 +1,6 @@
 /** The three utility uniforms share a cut, but read by profile instead of color alone.
  * All joints connect to the same foot-anchored, integer pixel drawing. */
+import {DEEP_COMBAT_TUNING as T} from './types/contracts.ts';
 import type {CombatGuard} from './act-one-combat.ts';
 import {line,poly,rect as r,type Pen,type Point} from './act-one-ink.ts';
 
@@ -61,18 +62,38 @@ function down(c:Pen,g:CombatGuard,p:Uniform,x:number,y:number,temporary:boolean)
  if(temporary){r(c,'#69c6d4',2,-8,2,1);r(c,'#b1ece7',5,-9,1,1)}
  c.restore();
 }
+// Same uniform, cap, face and shield. Only the joint poses change. The quarter
+// turn is integer-orthogonal, so the native pixel silhouette stays razor sharp.
+function airborne(c:Pen,g:CombatGuard,p:Uniform,x:number,y:number,reduced:boolean){
+ const b=g.body!,roll=b.vx<0?-g.facing:g.facing,turn=b.age>=4||reduced;
+ c.save();c.translate(x,y-(turn?8:2));c.scale(g.facing,1);
+ if(turn){c.transform(0,roll,-roll,0,0,0);c.translate(0,15);}
+ const lean=turn?0:roll*3,gy=g.kind==='warden'?-22:-21;
+ leg(c,[1,-13],[7,-10],[4,-5],p,true);leg(c,[-2,-13],[-8,-9],[-7,-2],p,false);
+ arm(c,[lean+2,gy],[lean+7,gy+3],[lean+6,gy-2],p,true);
+ coat(c,p,g.kind,lean,gy);head(c,lean,gy-(g.kind==='warden'?9:8),p,g.kind);
+ arm(c,[lean-3,gy],[lean-8,gy+4],[lean-5,gy+8],p);
+ if(g.kind==='warden'){
+  const sx=lean-8,sy=gy+4;
+  poly(c,ink,[[sx-2,sy+1],[sx+1,sy-1],[sx+6,sy],[sx+7,sy+4],[sx+6,sy+17],[sx+3,sy+20],[sx-2,sy+18]]);
+  r(c,p.back,sx-1,sy+2,7,15);r(c,p.lift,sx+2,sy+1,3,16);r(c,p.edge,sx+5,sy+3,1,13);r(c,p.mark,sx+1,sy+4,4,1);
+ }
+ c.restore();
+}
 export function paintGuard(c:Pen,g:CombatGuard,camera:number,worldTick:number,reduced:boolean){
  const x=Math.round(g.x-camera),y=Math.round(g.y),p=palettes[g.kind],dir=g.facing;
  const heavy=g.kind==='warden',baton=g.kind==='guard',warning=g.mode==='windup'&&!(g.stunTicks>0);
  // Tell beams remain visible when their emitter is just offscreen. They mark locked aim.
- if(warning&&!baton&&(heavy||g.timer<=21)){
+ if(warning&&!baton&&g.timer<=T.rangedTellFrames){
   const sx=x+dir*10,sy=y-(heavy?24:19),ex=g.targetX-camera,ey=g.targetY;
   const steps=Math.max(1,Math.ceil(Math.hypot(ex-sx,ey-sy)/2));c.save();c.globalAlpha=heavy?.63:.88;
   for(let i=0;i<=steps;i++){if((i+1)%3===0)continue;const u=i/steps,xx=Math.round(sx+(ex-sx)*u);if(xx>=0&&xx<384)r(c,heavy?'#e9887b':'#fd566a',xx,sy+(ey-sy)*u,i%6===0?2:1,1)}
-  r(c,'#ffe5bc',sx-1,sy-1,3,2);r(c,'#fc7f87',ex-2,ey,5,1);r(c,'#fc7f87',ex,ey-2,1,5);c.restore();
+  if(g.timer>T.rangedTellFrames-4){r(c,'#fe7479',sx-3,sy,7,1);r(c,'#f97677',sx,sy-2,1,5);}
+  r(c,'#fff6e1',sx-1,sy-1,3,2);r(c,'#fc7f87',ex-2,ey,5,1);r(c,'#fc7f87',ex,ey-2,1,5);c.restore();
  }
  if(x< -29||x>414)return;
- if(g.mode==='down'||g.stunTicks>0){down(c,g,p,x,y,g.mode!=='down');return}
+ if(g.body?.state==='airborne'){airborne(c,g,p,x,y,reduced);return;}
+ if(g.mode==='down'||g.stunTicks>0||g.body?.state==='sliding'||g.body?.state==='prone'){down(c,g,p,x,y,g.mode!=='down');return}
  const moving=(g.mode==='patrol'&&g.timer<=0)||(g.mode==='investigate'&&g.lookDelay<=0&&Math.abs(g.lastX-g.x)>12)||(g.mode==='alert'&&baton&&Math.abs(g.lastX-g.x)>16);
  const t=reduced?0:Math.floor(g.poseTime/(g.mode==='alert'?4:8))%6;
  const stride=moving?[-2,-1,1,2,1,-1][t]:0,lift=moving&&!reduced&&(t===1||t===4)?1:0;

@@ -22,8 +22,8 @@ try{
  const dialogue=async(to)=>{for(let i=0;i<24;i++){if((await read()).chapter===to)return;await key('Enter')}throw Error('Dialogue did not reach '+to)};
  const walk=async(fn,max)=>{await page.keyboard.down('KeyD');try{return await wait(fn,max,2)}finally{await page.keyboard.up('KeyD')}};
  const snap=async name=>{if(dir)await page.screenshot({path:join(dir,name+'.png')})};
- const aim=async(x,y)=>{const s=await read(),p=s.combat.player,cam=Math.floor(Math.max(0,Math.min(470-384,p.x-150)));
-  const b=await page.locator('#a1-screen').boundingBox();await page.mouse.move(b.x+(x-cam)*b.width/384,b.y+y*b.height/216)};
+ const aim=async(x,y)=>{const s=await read(),v=s.view;
+  const b=await page.locator('#a1-screen').boundingBox();await page.mouse.move(b.x+((x-v.camera)*v.width/384+v.left)*b.width/384,b.y+(y*v.height/216+v.top)*b.height/216)};
  await raf(1);await key('Enter');await dialogue('interrupt');await key('Digit2');await dialogue('implant');await key('Digit1');
  await walk(s=>s.chapter==='street'&&s.x>=668,550);await key('KeyE');
  for(let i=0;i<24&&!await page.locator('#a1-choice-promise').count();i++)await key('Enter');
@@ -31,7 +31,7 @@ try{
  await wait(s=>s.chapter==='heat',240,4);
  const q0=(await read()).combat.env.props[0];assert.equal(q0.kind,'bottle');
  await walk(s=>Math.abs(s.combat.player.x-q0.x)<=10,180);await raf(1);
- assert.match(await page.locator('#a1-cue').innerText(),/бутылк/);await key('KeyE');
+ assert.equal(await page.locator('#a1-cue').isVisible(),false);assert.equal((await read()).view.glyph.key,'E');assert.match(await page.locator('#a1-action-text').textContent(),/бутылк/);await key('KeyE');
  assert.equal((await read()).combat.env.held,q0.id);
  await aim(93,183);await key('KeyF');
  let s=await wait(s=>s.combat.env.props[0].state==='spent',120,1);
@@ -48,7 +48,7 @@ try{
  assert(s.combat.env.props.every(q=>q.state==='floor'));assert.equal(s.combat.env.noises.length,0);
  const door=s.combat.env.doors[0];assert.equal(door.y,184);
  await walk(s=>s.combat.player.x>=door.x-16,250);await raf(2);
- assert.match(await page.locator('#a1-cue').innerText(),/тихо открыть/i);await snap('workshop-closed-leaf');
+ assert.match(await page.locator('#a1-action-text').textContent(),/тихо открыть/i);await snap('workshop-closed-leaf');
  await key('KeyE');s=await read();assert.equal(s.combat.env.doors[0].state,'open');assert(s.events.some(e=>e.type==='door-open'));
  assert.equal(s.combat.env.doors[0].victims.length,0);assert.equal(s.combat.env.noises.length,0);assert.deepEqual(errors,[]);
  console.log('Offline browser from fresh save: E pickup, F pointer throw and impact/noise, LMB valve + steam, Tab confirmed reset and E silent ground-floor partition verified. No page exceptions.');

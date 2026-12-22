@@ -11,17 +11,17 @@ test('omnidirectional attack impulse, locked aim, raised target, and no repeat o
  assert.equal(ev.filter(e=>e.type==='attack').length,1);assert.equal(p.attackX,0);assert.equal(p.attackY,-1);
  assert.ok(ev.some(e=>e.type==='hit'&&e.kind==='ko'));assert.equal(s.trial.kills,0);
  const b=arena(),x0=b.player.x,y0=b.player.y;stepCombat(b,{attack:true,aimX:-1,aimY:-1});
- assert.ok(b.player.x<x0&&b.player.y<y0);assert.ok(Math.abs(Math.hypot(b.player.attackX,b.player.attackY)-1)<1e-6);
+ assert.equal(b.player.attackPhase,'startup');assert.equal(b.player.x,x0);stepCombat(b);assert.ok(b.player.x<x0&&b.player.y<y0);assert.ok(Math.abs(Math.hypot(b.player.attackX,b.player.attackY)-1)<1e-6);
 });
-test('whiff takes 17 ticks; a confirmed impact accepts a fresh attack edge during the freeze',()=>{
+test('a whiff can chain on the first recovery frame, never during the three active frames; a confirmed impact buffers an earlier fresh edge',()=>{
  const a=arena(),when:number[]=[];
  for(let t=0;t<35;t++){const e=stepCombat(a,{attack:t%2===0,aimX:1,aimY:0});if(e.some(v=>v.type==='attack'))when.push(t)}
- assert.deepEqual(when,[0,17,34]);const s=createCombat('force'),g=s.guards[0];s.player.x=g.x-20;
+ assert.deepEqual(when,[0,4,8,12,16,20,24,28,32]);const s=createCombat('force'),g=s.guards[0];s.player.x=g.x-20;
  stepCombat(s,{attack:true});let t=1;while(t++<7&&!stepCombat(s,{}).some(e=>e.kind==='kill')){}
  assert.equal(g.mode,'down');assert.equal(s.player.attackCooldown,0);
  const combo=[...stepCombat(s,{attack:true,aimX:0,aimY:-1}),...frames(s,8)];assert.ok(combo.some(e=>e.type==='attack'&&e.dy===-1));
 });
-test('normal two-frame deflect follows the cursor; chrono widens it but never catches a receding pulse',()=>{
+test('a directed deflect follows the cursor during the strike; chrono widens it but never catches a receding pulse',()=>{
  function sample(chip:'quiet'|'force',age:number,chrono:boolean,reverse=false){
   const s=arena(chip);stepCombat(s,{attack:true,aimX:.6,aimY:-.8,chrono});frames(s,age,{chrono});
   const p=s.player;s.projectiles.push({id:1,owner:'fixture',x:p.x+12,y:p.y-32,vx:reverse?1.2:-1.2,vy:reverse?-1.6:1.6,ttl:60,reflected:false});

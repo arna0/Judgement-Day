@@ -1,12 +1,17 @@
 /** Кассета I • authored routes and isolated deterministic 60 Hz simulation.
  * World coordinates are native canvas pixels; actors use a sole/foot anchor.
  * The simulation owns no globals, timers, DOM, save slots or render context. */
-import type {DroneVisual,DroneDisable,SecurityPanelVisual} from './types/contracts.ts';
+import {DEEP_COMBAT_TUNING as T} from './types/contracts.ts';
+import {moveActOnePlayer,ensureMotion,slideInvulnerable,combatMotionHeight,type ActOneMotion} from './act-one-motion.ts';
+import {applyGuardImpulse,stepGuardBodies} from './act-one-body.ts';
+import {dropGuardWeapon,combatWeaponTarget,pickupWeapon,releaseForProp,tossGun,fireGun,updateLooseWeapons,playerPulseContact,contactParam,type LooseCombatWeapon,type ArsenalEvent} from './act-one-arsenal.ts';
+export {combatWeaponTarget};
+import type {DroneVisual,DroneDisable,SecurityPanelVisual,CombatAttackPhase,CombatWeapon,CombatWeaponKind,CombatBodyMotion} from './types/contracts.ts';
 
 import {createEnv,envInteraction,envInteract,isSteamObscured,stepEnv,doorOccludes,reserveGuards,type RoomEnv,type EnvironmentEventType} from './act-one-env.ts';
 
 export const COMBAT_TUNING = Object.freeze({
-  chronoScale:.25, strideDash:12, missCooldown:17, armedWarning:21, meleeWarning:18,
+  chronoScale:.25, strideDash:T.slideFrames, missCooldown:T.attackStartupFrames+T.attackActiveFrames+T.attackRecoveryFrames, armedWarning:T.rangedTellFrames, meleeWarning:T.meleeTellFrames,
   hitFreeze:3, downFreeze:4, parryFreeze:5, slideSpeed:5.75, wallSlide:.74,
 });
 export type CombatChip = 'quiet' | 'force';
@@ -16,8 +21,8 @@ export type HintID='crouch'|'attack'|'dash'|'chrono'|'parry'|'throw';
 export type CombatStatus='playing'|'slip'|'exit'|'complete';
 export type GuardKind='guard'|'marksman'|'warden';
 export type GuardMode='patrol'|'investigate'|'alert'|'windup'|'recovery'|'down';
-export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|EnvironmentEventType;
-export type CombatEvent={type:CombatEventType;x:number;y:number;id?:string;kind?:'ko'|'kill'|'plate'|'wound'|DroneDisable;method?:DroneDisable;facing?:Facing;dx?:number;dy?:number;via?:'melee'|'reflect'};
+export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|EnvironmentEventType|ArsenalEvent;
+export type CombatEvent={type:CombatEventType;x:number;y:number;id?:string;kind?:'ko'|'kill'|'plate'|'wound'|DroneDisable;method?:DroneDisable;facing?:Facing;dx?:number;dy?:number;via?:'melee'|'reflect'|'fire'|'takedown';weapon?:CombatWeaponKind;ammo?:number;combo?:number;pointBlank?:boolean};
 export type GuardSeed={id:string;kind:GuardKind;x:number;y:number;facing:Facing;left:number;right:number;wait:number;postRadius?:number};
 export type DroneSeed={id:string;facing:Facing;waypoints:readonly {x:number;y:number}[]};
 export type RoomHint={id:HintID;x:number;y:number;text:string};
@@ -55,21 +60,24 @@ export type CombatPlayer={x:number;y:number;vx:number;vy:number;facing:Facing;gr
  moveTicks:number;stride:number;dashTicks:number;dashCooldown:number;dashFacing:Facing;attackTicks:number;attackFacing:Facing;attackTargets:string[];
  coyote:number;jumpBuffer:number;dropTicks:number;attackBuffer:number;dashBuffer:number;
  attackX:number;attackY:number;attackCooldown:number;attackBoost:number;attackOriginX:number;attackOriginY:number;
- pendingAimX:number;pendingAimY:number;pendingExplicit:boolean;attackExplicit:boolean;wallSide:-1|0|1;wallKick:number;wallGrace:number;throwBuffer:number;throwX:number;throwY:number};
+ pendingAimX:number;pendingAimY:number;pendingExplicit:boolean;attackExplicit:boolean;wallSide:-1|0|1;wallKick:number;wallGrace:number;throwBuffer:number;throwX:number;throwY:number;
+ motion?:ActOneMotion;attackPhase:CombatAttackPhase;attackFrame:number;combo:number;comboWindow:number;attackConfirmed:boolean;attackParried:boolean;
+ attackAimX:number;attackAimY:number;lungeDistance:number;strokeFromX:number;strokeFromY:number;weapon:CombatWeapon|null;emptySounded:boolean;takedownTicks:number;takedownId:string|null};
 export type CombatGuard=GuardSeed & {homeX:number;hp:number;maxHp:number;alert:number;mode:GuardMode;timer:number;lookDelay:number;lastX:number;
- targetX:number;targetY:number;plateSpent:boolean;defeat:'ko'|'kill'|null;poseTime:number;stunTicks:number;shieldOpenTicks:number;kickX:number};
+ targetX:number;targetY:number;plateSpent:boolean;defeat:'ko'|'kill'|null;poseTime:number;stunTicks:number;shieldOpenTicks:number;kickX:number;body?:CombatBodyMotion;lastBurst?:number};
 export type CombatDrone=DroneVisual & {vx:number;vy:number;baseY:number;waypoint:number;suspicion:number;lastX:number;
  burstTicks:number;cooldown:number;disabledAt:number|null;crashed:boolean};
-export type CombatProjectile={id:number;owner:string;x:number;y:number;vx:number;vy:number;ttl:number;reflected:boolean};
+export type CombatProjectile={id:number;owner:string;x:number;y:number;vx:number;vy:number;ttl:number;reflected:boolean;friendly?:CombatWeaponKind;burst?:number;originX?:number;originY?:number;skipCover?:number};
 export type RoomRecord={kills:number;knockouts:number;evidence:boolean;charm:boolean};
-export type CombatState={filterSeen:boolean;env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
+export type CombatState={filterSeen:boolean;weapons:LooseCombatWeapon[];env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
  drones:CombatDrone[];panel:SecurityPanelVisual|null;charge:number;chronoActive:boolean;chronoLatch:boolean;chargeDelay:number;hitStopTicks:number;cameraHeat:number;cameraAlarm:boolean;stealthPass:boolean;slips:number;
  trial:RoomRecord;cleared:RoomRecord[];seenHints:HintID[];hintTicks:Partial<Record<HintID,number>>;lastSlip:string|null;shotId:number;held:number};
 const blank=():RoomRecord=>({kills:0,knockouts:0,evidence:false,charm:false});
 const newPlayer=(y:number):CombatPlayer=>({x:29,y,vx:0,vy:0,facing:1,grounded:true,crouched:false,hp:1,hurtTicks:0,moveTicks:0,stride:0,
  dashTicks:0,dashCooldown:0,dashFacing:1,attackTicks:0,attackFacing:1,attackTargets:[],coyote:5,jumpBuffer:0,dropTicks:0,attackBuffer:0,dashBuffer:0,
  attackX:1,attackY:0,attackCooldown:0,attackBoost:0,attackOriginX:29,attackOriginY:y,pendingAimX:1,pendingAimY:0,pendingExplicit:false,attackExplicit:false,
- wallSide:0,wallKick:0,wallGrace:0,throwBuffer:0,throwX:1,throwY:0});
+ wallSide:0,wallKick:0,wallGrace:0,throwBuffer:0,throwX:1,throwY:0,motion:undefined,attackPhase:'idle',attackFrame:-1,combo:0,comboWindow:0,attackConfirmed:false,attackParried:false,
+ attackAimX:1,attackAimY:0,lungeDistance:T.lungeDistance,strokeFromX:29,strokeFromY:y,weapon:null,emptySounded:false,takedownTicks:0,takedownId:null});
 function seedGuard(g:GuardSeed):CombatGuard{return {...g,homeX:g.x,hp:2,maxHp:2,alert:0,mode:'patrol',timer:g.wait,lookDelay:0,lastX:g.x,targetX:g.x,targetY:g.y-12,
  plateSpent:false,defeat:null,poseTime:0,stunTicks:0,shieldOpenTicks:0,kickX:0}}
 function seedDrone(d:DroneSeed):CombatDrone{
@@ -101,13 +109,22 @@ export function rehydrateCombat(s:CombatState):CombatState{
   p.attackOriginX=p.x;p.attackOriginY=p.y;p.pendingAimX=p.facing;p.pendingAimY=0;p.pendingExplicit=false;p.attackExplicit=false;
   p.wallSide=0;p.wallKick=0;p.wallGrace=0;p.throwBuffer=0;p.throwX=p.facing;p.throwY=0;p.hp=Math.min(p.hp,1);
  }
+ if(!Array.isArray(s.weapons))s.weapons=[];
+ if(p.attackPhase===undefined){
+  // Legacy snapshots used a different 15-tick slash envelope. Do not replay an
+  // already committed strike when upgrading an in-flight attempt.
+  Object.assign(p,{attackPhase:'idle',attackFrame:-1,combo:0,comboWindow:0,attackConfirmed:false,attackParried:false,
+   attackAimX:p.facing,attackAimY:0,lungeDistance:T.lungeDistance,strokeFromX:p.x,strokeFromY:p.y,weapon:null,emptySounded:false,takedownTicks:0,takedownId:null,
+   attackTicks:0,attackCooldown:0,attackBoost:0,attackBuffer:0,attackTargets:[]});
+ }
+ ensureMotion(p);
  for(const g of s.guards)if(g.stunTicks===undefined){g.stunTicks=0;g.shieldOpenTicks=0;g.kickX=0;}
  return s;
 }
-export function createCombat(chip:CombatChip):CombatState{return {chip,filterSeen:false,env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:COMBAT_ROOMS[0].guards.map(seedGuard),projectiles:[],drones:[],panel:null,
+export function createCombat(chip:CombatChip):CombatState{return {chip,filterSeen:false,weapons:[],env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:COMBAT_ROOMS[0].guards.map(seedGuard),projectiles:[],drones:[],panel:null,
  charge:100,chronoActive:false,chronoLatch:false,chargeDelay:0,hitStopTicks:0,cameraHeat:0,cameraAlarm:false,stealthPass:false,slips:0,trial:blank(),cleared:[],seenHints:[],hintTicks:{},
  lastSlip:null,shotId:0,held:0}}
-function enter(s:CombatState,room:number){const r=COMBAT_ROOMS[room];s.room=room;s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);s.guards=r.guards.map(seedGuard);s.env=createEnv(room);s.filterSeen=false;
+function enter(s:CombatState,room:number){const r=COMBAT_ROOMS[room];s.room=room;s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);s.guards=r.guards.map(seedGuard);s.env=createEnv(room);s.weapons=[];s.filterSeen=false;
  s.drones=(r.drones??[]).map(seedDrone);s.panel=seedPanel(r);
  s.projectiles=[];s.trial=blank();s.charge=100;s.chronoActive=false;s.chronoLatch=false;s.chargeDelay=0;s.hitStopTicks=0;s.cameraHeat=0;s.cameraAlarm=false;s.stealthPass=false;
  // Keep edge buttons held across the frame boundary: E must not open two doors at once.
@@ -135,11 +152,11 @@ export function cameraFocusX(s:CombatState){const cam=COMBAT_ROOMS[s.room].camer
 export function isHiddenInCover(s:CombatState):boolean{const p=s.player;return p.crouched&&p.grounded&&COMBAT_ROOMS[s.room].cover.some(c=>p.x>=c.x-2&&p.x<=c.x+c.w+2&&near(p.y,c.y+c.h,3))}
 export function combatNoiseRadius(s:CombatState):number{
  const p=s.player;if(s.chip==='quiet'||p.crouched)return 0;
- if(p.dashTicks>0)return 64;if(p.attackTicks>8)return 47;return p.grounded&&p.moveTicks>21&&Math.abs(p.vx)>.5?59:0;
+ if(p.dashTicks>0)return 64;if(p.attackPhase==='active')return 47;return p.grounded&&p.moveTicks>T.runStartFrames&&Math.abs(p.vx)>.5?59:0;
 }
 function concealed(s:CombatState){return isHiddenInCover(s)||isSteamObscured(s,s.player.x,s.player.y-15)}
 export function canGuardSee(s:CombatState,g:CombatGuard):boolean{const p=s.player,dx=(p.x-g.x)*g.facing;
- if(g.mode==='down'||g.stunTicks>0||p.dashTicks>0||dx<-2||concealed(s)||isSteamObscured(s,g.x,g.y-16)||doorOccludes(s,g.x,g.y-19,p.x,p.y-16))return false;
+ if(g.mode==='down'||g.stunTicks>0||slideInvulnerable(p)||dx<-2||concealed(s)||isSteamObscured(s,g.x,g.y-16)||doorOccludes(s,g.x,g.y-19,p.x,p.y-16))return false;
  const range=g.kind==='warden'?188:g.kind==='marksman'?152:112,dy=Math.abs((p.y-(p.crouched?9:17))-(g.y-20));return dx<=range&&dy<=14+dx*(g.kind==='marksman'?.46:.33)}
 function standsOnBridge(p:CombatPlayer,r:CombatRoom):boolean{
  return p.grounded&&p.dropTicks===0&&r.platforms.some(pl=>p.x>=pl.x-2&&p.x<=pl.x+pl.w+2&&near(p.y,pl.y,.01));
@@ -155,122 +172,152 @@ function aimVector(i:Partial<CombatInput>,facing:Facing){
  return len>.001?{x:dx/len,y:dy/len,explicit:explicit||dy!==0}:{x:facing,y:0,explicit:false};
 }
 function impact(s:CombatState,ticks:number){s.hitStopTicks=Math.max(s.hitStopTicks,ticks)}
-function beamMove(p:CombatPlayer,r:CombatRoom,start:number,delta:number,dir:number): -1|0|1{
- const half=5;let next=clamp(start+delta,8,r.width-8),side:-1|0|1=0;
- // The ends are room walls. Hanging steel ribs below platforms leave both the roof and
- // ground passages clear; they have physical sides rather than invisible walkable walls.
- for(const w of r.walls){
-  if(p.y<=w.y+.01 || p.y-29>=w.y+w.h)continue;
-  if(start<=w.x-half+.01&&next>=w.x-half){next=w.x-half;if(dir>0)side=1}
-  else if(start>=w.x+w.w+half-.01&&next<=w.x+w.w+half){next=w.x+w.w+half;if(dir<0)side=-1}
- }
- if(next<=8&&dir<0)side=-1;else if(next>=r.width-8&&dir>0)side=1;
- p.x=next;return side;
-}
-function movePlayer(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
- const p=s.player,r=COMBAT_ROOMS[s.room],dir=Number(!!i.right)-Number(!!i.left),wasGrounded=p.grounded;
- const priorWall=p.wallSide;
- p.hurtTicks=Math.max(0,p.hurtTicks-1);p.dashCooldown=Math.max(0,p.dashCooldown-1);p.dropTicks=Math.max(0,p.dropTicks-1);
- p.attackCooldown=Math.max(0,p.attackCooldown-1);p.wallKick=Math.max(0,p.wallKick-1);p.wallGrace=Math.max(0,p.wallGrace-1);
- if(dir!==0&&dir!==p.facing&&p.dashTicks===0&&!p.wallKick){p.moveTicks=0;p.facing=face(dir,p.facing)}
- p.moveTicks=dir===0?0:p.moveTicks+1;p.crouched=!!i.crouch&&p.grounded&&p.dashTicks===0;
- if(p.crouched){const hidden=concealed(s)||s.guards.some(g=>g.mode!=='down'&&near(p.x,g.x,52)&&near(p.y,g.y,24)&&!canGuardSee(s,g));
-  if(hidden){s.stealthPass=true;learn(s,'crouch',out)}}
- if(p.dashBuffer&&p.dashCooldown===0){
-  p.dashTicks=COMBAT_TUNING.strideDash;p.dashCooldown=38;p.dashFacing=dir===0?p.facing:face(dir,p.facing);
-  p.dashBuffer=0;p.crouched=false;p.wallKick=0;out.push({...ev('dash',p.x,p.y),dx:p.dashFacing,dy:0,facing:p.dashFacing});learn(s,'dash',out);
- }
- if(p.jumpBuffer>0&&p.crouched){p.jumpBuffer=0;if(standsOnBridge(p,r))dropThrough(p)}
- else if(p.jumpBuffer>0&&priorWall!==0&&p.wallGrace>0&&!p.grounded){
-  p.jumpBuffer=0;p.coyote=0;p.wallKick=8;p.wallSide=0;p.wallGrace=0;p.vx=-priorWall*3.8;p.vy=-5.55;p.facing=face(-priorWall,p.facing);
-  out.push({...ev('wall-jump',p.x,p.y),dx:-priorWall*.707,dy:-.707,facing:p.facing});
- }else if(p.jumpBuffer>0&&(p.grounded||p.coyote>0)){
-  p.jumpBuffer=0;p.grounded=false;p.coyote=0;p.vy=-5.45;out.push(ev('jump',p.x,p.y));
- }
- if(p.attackBuffer&&p.attackCooldown===0){
-  p.attackTicks=15;p.attackCooldown=COMBAT_TUNING.missCooldown;p.attackTargets=[];p.attackBuffer=0;p.attackBoost=4;
-  p.attackX=p.pendingAimX;p.attackY=p.pendingAimY;p.attackExplicit=p.pendingExplicit;
-  p.attackFacing=face(Math.abs(p.attackX)>.08?p.attackX:0,p.facing);p.facing=p.attackFacing;p.attackOriginX=p.x;p.attackOriginY=p.y;
-  if(p.attackY<-.1){p.vy=Math.min(p.vy,p.attackY*4.65);p.grounded=false;p.coyote=0}
-  else if(p.attackY>.1&&!p.grounded)p.vy=Math.max(p.vy,p.attackY*4.2);
-  out.push({...ev('attack',p.x,p.y),facing:p.facing,dx:p.attackX,dy:p.attackY});learn(s,'attack',out);
- }
- if(p.dashTicks>0)p.vx=p.dashFacing*COMBAT_TUNING.slideSpeed;
- else if(!p.wallKick){const speed=p.crouched?.78:p.moveTicks>21?2.27:1.09;p.vx=approach(p.vx,dir*speed,p.grounded?.62:.29)}
- const boost=p.dashTicks?0:p.attackX*p.attackBoost*.80;
- p.attackBoost=Math.max(0,p.attackBoost-1);
- const side=beamMove(p,r,p.x,p.vx+boost,dir),oldY=p.y;
- p.vy=Math.min(6.15,p.vy+.25);
- if(side!==0&&!p.grounded&&!p.wallKick&&!p.dashTicks){
-  p.wallSide=side;p.wallGrace=4;
-  if(p.vy>=0){
-   p.vy=Math.min(p.vy,COMBAT_TUNING.wallSlide);
-   if(priorWall!==side||s.tick%12===0)out.push({...ev('wall-slide',p.x+side*4,p.y-2),dx:-side,dy:0,facing:side});
-  }
- }else if(!p.wallGrace||p.grounded||p.wallKick)p.wallSide=0;
- // Limit air-lunges to the playable frame even when chaining several successful hits.
- p.y=Math.max(32,p.y+p.vy);if(p.y===32&&p.vy<0)p.vy=0;p.grounded=false;
- if(p.vy>=0){let support=r.floor;if(!p.dropTicks)for(const pl of r.platforms){if(p.x>=pl.x-2&&p.x<=pl.x+pl.w+2&&oldY<=pl.y+.01&&p.y>=pl.y&&pl.y<support)support=pl.y}
- if(p.y>=support){p.y=support;p.vy=0;p.grounded=true;p.wallGrace=0;p.wallSide=0}}
- if(p.grounded&&!wasGrounded)out.push(ev('land',p.x,p.y));if(!p.grounded)p.crouched=false;
- p.coyote=p.grounded?5:Math.max(0,p.coyote-1);p.jumpBuffer=Math.max(0,p.jumpBuffer-1);p.attackBuffer=Math.max(0,p.attackBuffer-1);p.dashBuffer=Math.max(0,p.dashBuffer-1);
- if(p.grounded&&Math.abs(p.vx)>.3&&!p.crouched&&!p.dashTicks){p.stride+=Math.abs(p.vx);if(p.stride>=20){p.stride%=20;out.push(ev('step',p.x,p.y))}}
-}
 function hurt(s:CombatState,source:string,out:CombatEvent[]){const p=s.player;
- if(s.status!=='playing'||p.dashTicks>0||p.hurtTicks>0)return;
+ if(s.status!=='playing'||slideInvulnerable(p)||p.hurtTicks>0)return;
  p.hp=0;p.hurtTicks=49;out.push(ev('hurt',p.x,p.y-15,source));
  if(p.hp===0){s.status='slip';s.slips++;s.lastSlip=source;s.chronoActive=false;out.push(ev('slip',p.x,p.y-15,source))}}
-function finishGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,reflected:boolean,out:CombatEvent[]){
- if(g.mode==='down')return;g.mode='down';g.timer=0;g.hp=0;g.alert=0;g.stunTicks=0;g.defeat=s.chip==='quiet'?'ko':'kill';
- g.kickX=dx*(g.defeat==='ko'?1.8:1.25);s.player.attackCooldown=0;
+type HitInfo={via:'melee'|'reflect'|'fire'|'takedown';weapon?:CombatWeaponKind;pointBlank?:boolean};
+function finishGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,out:CombatEvent[]){
+ if(g.mode==='down')return;
+ g.mode='down';g.timer=0;g.hp=0;g.alert=0;g.stunTicks=0;g.defeat=s.chip==='quiet'?'ko':'kill';
+ const p=s.player;p.attackCooldown=0;
+ if(hit.via==='melee'){p.attackConfirmed=true;p.comboWindow=28}
  if(g.defeat==='ko')s.trial.knockouts++;else s.trial.kills++;
- out.push({...ev('hit',g.x,g.y-15,g.id,g.defeat),dx,dy,via:reflected?'reflect':'melee',facing:face(dx,g.facing)});impact(s,COMBAT_TUNING.downFreeze);
+ // Preserve sole location for the first cinematic contact, then simulate the body
+ // independently. Bodies are never counted by the environment / impulse system.
+ const power=hit.weapon==='shotgun'?6.6:hit.via==='takedown'?1.7:hit.via==='melee'?4.1+.5*p.combo:3.65;
+ applyGuardImpulse(s,g,dx*power,dy>0?dy*power-1.4:dy*power-2.1);
+ dropGuardWeapon(s,g,dx,out);
+ out.push({...ev('hit',g.x,g.y-15,g.id,g.defeat),dx,dy,...hit,combo:hit.via==='melee'?p.combo:undefined,facing:face(dx,g.facing)});
+ impact(s,hit.pointBlank||hit.via==='takedown'||hit.via==='melee'&&p.combo===2?T.parryFreezeFrames:COMBAT_TUNING.downFreeze);
 }
-function hitGuard(s:CombatState,g:CombatGuard,reflected:boolean,dx:number,dy:number,out:CombatEvent[]){
- if(g.mode==='down')return;const p=s.player;
- // Judge the side at stroke initiation, not after the lunge has carried the hero through a target.
- const behind=reflected?dx*g.facing>.12:(p.attackOriginX-g.x)*g.facing< -2;
- const overhead=dy>.32&&(reflected||p.attackOriginY<=g.y-18);
+function recoilFromGuard(s:CombatState,g:CombatGuard,dx:number){
+ const p=s.player;p.attackBoost=0;p.attackParried=true;const side=face(p.attackOriginX-g.x,-g.facing as Facing);
+ // A swept attack may have crossed the guard's X this very frame. Resolve to the
+ // originating side only on a genuine block, never on a clean pass-through.
+ if((p.x-g.x)*side<8)p.x=clamp(g.x+side*8,8,COMBAT_ROOMS[s.room].width-8);
+ p.vx=-dx*2.6;return side;
+}
+function hitGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,out:CombatEvent[]){
+ if(g.mode==='down')return;const p=s.player,melee=hit.via==='melee';
+ const behind=melee?(p.attackOriginX-g.x)*g.facing< -2:dx*g.facing>.12;
+ const overhead=dy>.32&&(!melee||p.attackOriginY<=g.y-18);
  if(g.kind==='warden'){
-  const exposed=g.shieldOpenTicks>0||overhead||behind;
-  if(!exposed||(g.plateSpent&&g.mode==='recovery'&&g.shieldOpenTicks<=0)){
-   out.push({...ev('block',g.x+g.facing*7,g.y-20,g.id),dx,dy,facing:g.facing});
-   if(!reflected){p.vx=-dx*2.5;p.attackBoost=0}
-   impact(s,COMBAT_TUNING.hitFreeze);return;
+  const shell=hit.weapon==='shotgun',exposed=shell||g.shieldOpenTicks>0||overhead||behind;
+  if(!exposed||!shell&&g.plateSpent&&g.mode==='recovery'&&g.shieldOpenTicks<=0){
+   out.push({...ev('block',g.x+g.facing*7,g.y-20,g.id),dx,dy,...hit,facing:g.facing});
+   if(melee)recoilFromGuard(s,g,dx);impact(s,COMBAT_TUNING.hitFreeze);return;
   }
-  g.hp--;p.attackCooldown=0;
-  if(g.hp<=0){finishGuard(s,g,dx,dy,reflected,out);return}
+  g.hp--;if(melee){p.attackConfirmed=true;p.attackCooldown=0;p.comboWindow=28}
+  if(g.hp<=0){finishGuard(s,g,dx,dy,hit,out);return}
   g.plateSpent=true;g.mode='recovery';g.timer=30;g.kickX=dx*.65;
-  out.push({...ev('hit',g.x-g.facing*7,g.y-22,g.id,'plate'),dx,dy,via:reflected?'reflect':'melee',facing:face(dx,g.facing)});impact(s,COMBAT_TUNING.hitFreeze);return;
+  if(shell)applyGuardImpulse(s,g,dx*4.1,-1.7,{stun:27,openShield:true});
+  out.push({...ev('hit',g.x-g.facing*7,g.y-22,g.id,'plate'),dx,dy,...hit,combo:melee?p.combo:undefined,facing:face(dx,g.facing)});
+  impact(s,hit.pointBlank?T.parryFreezeFrames:COMBAT_TUNING.hitFreeze);return;
  }
- if(!reflected&&g.kind==='guard'&&g.mode==='windup'&&g.stunTicks<=0&&!behind&&!overhead&&g.timer<=8){
-  const side=face(p.x-g.x,-g.facing as Facing);p.vx=side*3.3;p.attackBoost=0;
-  g.kickX=-side*2.3;g.mode='recovery';g.timer=27;p.attackCooldown=0;
-  out.push({...ev('clash',(p.x+g.x)/2,g.y-17,g.id),dx,dy,facing:p.attackFacing});impact(s,COMBAT_TUNING.parryFreeze);return;
+ if(melee&&g.kind==='guard'&&g.mode==='windup'&&g.stunTicks<=0&&!behind&&!overhead&&g.timer<=8){
+  const side=recoilFromGuard(s,g,dx);p.vx=side*3.3;g.kickX=-side*2.3;g.mode='recovery';g.timer=27;p.attackCooldown=0;
+  out.push({...ev('clash',(p.x+g.x)/2,g.y-17,g.id),dx,dy,facing:p.attackFacing});impact(s,T.clashFreezeFrames);return;
  }
- finishGuard(s,g,dx,dy,reflected,out);
+ finishGuard(s,g,dx,dy,hit,out);
 }
-function inStroke(p:CombatPlayer,tx:number,ty:number,reach:number,pad:number){
- const x=tx-p.x,y=ty-(p.y-(p.crouched?9:16));
- const axial=x*p.attackX+y*p.attackY,lateral=Math.abs(x*p.attackY-y*p.attackX);
- return axial>=-5&&axial<=reach+3&&lateral<=pad;
+export function combatTakedownTarget(s:CombatState):CombatGuard|undefined{
+ const p=s.player;if(!p.grounded||p.dashTicks||p.takedownTicks)return;
+ let closest:CombatGuard|undefined,best=22;
+ for(const g of s.guards){
+  if(g.mode==='down'||g.stunTicks<=0||g.body?.state==='airborne'||Math.abs(p.y-g.y)>10)continue;
+  const d=Math.abs(p.x-g.x);
+  if(d<best&&!solidInStroke(s,p.x,p.y-7,g.x,g.y-5)){best=d;closest=g}
+ }
+ return closest;
+}
+function clearSwing(p:CombatPlayer){
+ p.attackTicks=0;p.attackFrame=-1;p.attackPhase='idle';p.attackCooldown=0;p.attackBoost=0;p.attackParried=false;
+}
+function startTakedown(s:CombatState,g:CombatGuard,out:CombatEvent[]){
+ const p=s.player;clearSwing(p);p.takedownTicks=T.takedownFrames;p.takedownId=g.id;p.attackBuffer=0;p.dashTicks=0;
+ p.attackConfirmed=false;p.comboWindow=0;p.vx=0;p.facing=face(g.x-p.x,p.facing);g.stunTicks=Math.max(g.stunTicks,T.takedownFrames+1);
+ if(g.body){g.body.vx=g.body.vy=0;g.body.state='prone'}
+ out.push({...ev('takedown',g.x,g.y-8,g.id),dx:p.facing,dy:0,facing:p.facing,via:'takedown',kind:s.chip==='quiet'?'ko':'kill'});
+}
+function solidInStroke(s:CombatState,x:number,y:number,nx:number,ny:number):boolean{
+ return doorOccludes(s,x,y,nx,ny)||COMBAT_ROOMS[s.room].walls.some(w=>contactParam(x,y,nx,ny,w)!==Infinity);
+}
+function solveLunge(s:CombatState){
+ const p=s.player,x=p.x,y=p.y-(p.crouched?9:16),ax=p.pendingAimX,ay=p.pendingAimY;
+ let best=Infinity,target:null|{dx:number;dy:number;d:number}=null;
+ for(const g of s.guards){
+  if(g.mode==='down'||g.stunTicks>0)continue;
+  const dx=g.x-x,dy=g.y-16-y,d=Math.hypot(dx,dy);if(d<T.lungeAssistMin||d>T.lungeAssistMax||d>=best)continue;
+  if((dx*ax+dy*ay)/d<Math.cos(T.lungeAssistAngle*Math.PI/180)||solidInStroke(s,x,y,g.x,g.y-16))continue;
+  best=d;target={dx:dx/d,dy:dy/d,d};
+ }
+ p.attackX=target?.dx??ax;p.attackY=target?.dy??ay;p.lungeDistance=target?Math.min(T.lungeAssistMax,target.d+4):T.lungeDistance;
+}
+function actionFrame(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
+ const p=s.player;
+ if(p.weapon)p.weapon.cooldown=Math.max(0,p.weapon.cooldown-1);
+ p.attackCooldown=Math.max(0,p.attackCooldown-1);p.comboWindow=Math.max(0,p.comboWindow-1);
+ p.strokeFromX=p.x;p.strokeFromY=p.y-(p.crouched?9:16);
+ if(p.takedownTicks>0){
+  p.attackBuffer=0;p.throwBuffer=0;p.vx=0;
+  if(--p.takedownTicks===0){
+   const g=s.guards.find(v=>v.id===p.takedownId);p.takedownId=null;
+   if(g&&g.mode!=='down')finishGuard(s,g,p.facing,0,{via:'takedown'},out);
+  }
+  return;
+ }
+ if(p.attackPhase!=='idle'){
+  ++p.attackFrame;const t=p.attackFrame;
+  if(t>=COMBAT_TUNING.missCooldown)clearSwing(p);
+  else {p.attackPhase=t<T.attackStartupFrames?'startup':t<T.attackStartupFrames+T.attackActiveFrames?'active':'recovery';p.attackTicks=15-t}
+ }
+ const recovered=p.attackPhase==='recovery',pressedOther=p.throwBuffer&&!!(p.weapon||s.env.held)||out.some(e=>e.type==='jump'||e.type==='wall-jump'||e.type==='dash');
+ if(recovered&&(pressedOther||i.right||i.left))clearSwing(p);
+ if(p.throwBuffer&&p.weapon){clearSwing(p);tossGun(s,p.throwX,p.throwY,out);p.throwBuffer=0;learn(s,'throw',out);return}
+ if(p.weapon){
+  const edge=p.attackBuffer>0,automatic=p.weapon.kind==='smg'&&!!i.attack;
+  if(!i.attack&&!edge)p.emptySounded=false;
+  const prone=edge?combatTakedownTarget(s):undefined;if(prone){startTakedown(s,prone,out);return}
+  if((edge||automatic)&&!p.weapon.cooldown){
+   const a=edge?{x:p.pendingAimX,y:p.pendingAimY}:aimVector(i,p.facing);fireGun(s,p.weapon,a,out);p.attackBuffer=0;
+  }
+ }else if(p.attackBuffer>0&&(p.attackPhase==='idle'||recovered||p.attackConfirmed)){
+  const t=combatTakedownTarget(s);if(t){startTakedown(s,t,out);return}
+  p.combo=p.comboWindow>0?(p.combo+1)%3:0;p.comboWindow=22;p.attackConfirmed=false;p.attackParried=false;
+  p.attackPhase='startup';p.attackFrame=0;p.attackTicks=15;p.attackCooldown=COMBAT_TUNING.missCooldown;p.attackTargets=[];p.attackBuffer=0;
+  p.attackAimX=p.pendingAimX;p.attackAimY=p.pendingAimY;solveLunge(s);p.attackExplicit=p.pendingExplicit;p.attackFacing=face(Math.abs(p.attackX)>.08?p.attackX:0,p.facing);
+  p.facing=p.attackFacing;p.attackOriginX=p.x;p.attackOriginY=p.y;
+  out.push({...ev('attack',p.x,p.y),facing:p.facing,dx:p.attackX,dy:p.attackY,combo:p.combo});learn(s,'attack',out);
+ }
+ if(p.attackPhase==='active'&&!p.attackParried){
+  p.attackBoost=p.lungeDistance*[.425,.35,.225][p.attackFrame-T.attackStartupFrames];
+  if(p.attackY<-.05){p.grounded=false;p.coyote=0}
+ }
+ p.attackBuffer=Math.max(0,p.attackBuffer-1);
+}
+function inStroke(p:CombatPlayer,tx:number,ty:number,pad:number,reach:number){
+ const x=tx-p.strokeFromX,y=ty-p.strokeFromY,ax=p.attackX,ay=p.attackY;
+ const advanced=Math.max(0,(p.x-p.strokeFromX)*ax+(p.y-(p.crouched?9:16)-p.strokeFromY)*ay);
+ return x*ax+y*ay>=-4&&x*ax+y*ay<=advanced+reach&&Math.abs(x*ay-y*ax)<=pad;
 }
 function swing(s:CombatState,out:CombatEvent[]){
- const p=s.player;if(p.attackTicks<11||p.attackTicks>15)return;
- const dx=p.attackX,dy=p.attackY;
+ const p=s.player;if(p.attackParried||p.attackPhase!=='active'&&p.attackPhase!=='startup')return;
+ const dx=p.attackX,dy=p.attackY,start=p.attackPhase==='startup';
  for(const g of s.guards){if(g.mode==='down'||p.attackTargets.includes(g.id))continue;
-  // A press on the exact contact frame can still clash; ordinary hits retain one anticipation frame.
-  if(p.attackTicks===15&&!(g.kind==='guard'&&g.mode==='windup'&&g.timer<=2&&g.timer>0))continue;
-  const prone=g.stunTicks>0,center=g.y-(prone?4:16);
-  if(inStroke(p,g.x,center,s.chip==='force'?34:29,prone?4:15)&&!doorOccludes(s,p.x,p.y-16,g.x,center)){
-   p.attackTargets.push(g.id);hitGuard(s,g,false,dx,dy,out);
+  // The windup is defensive only: a contact-frame clash remains possible; it
+  // never inflicts a normal hit one frame too early.
+  if(start&&!(g.kind==='guard'&&g.mode==='windup'&&g.timer<=2&&g.timer>0))continue;
+  const prone=g.stunTicks>0&&g.body?.state!=='airborne',center=g.y-(prone?4:16);
+  if(inStroke(p,g.x,center,prone?4:14,start?24:12)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,g.x,center)){
+   p.attackTargets.push(g.id);hitGuard(s,g,dx,dy,{via:'melee'},out);
   }
  }
- if(p.attackTicks===15)return;
+ if(start)return;
  for(const d of s.drones){if(d.alert==='disabled'||p.attackTargets.includes(d.id))continue;
-  const fromAbove=s.chip==='quiet'&&!p.attackExplicit&&Math.abs(p.x-d.x)<16&&d.y>=p.y-6&&d.y<=p.y+18&&p.vy>=-1;
-  if(inStroke(p,d.x,d.y,s.chip==='force'?34:29,13)||fromAbove){
-   p.attackTargets.push(d.id);disableDrone(s,d,s.chip==='force'?'blade':'emp',out);p.attackCooldown=0;impact(s,COMBAT_TUNING.hitFreeze);
+  const fromAbove=s.chip==='quiet'&&!p.attackExplicit&&Math.abs(p.strokeFromX-d.x)<16&&d.y>=p.attackOriginY-6&&d.y<=p.attackOriginY+18&&p.vy>=-1;
+  if((inStroke(p,d.x,d.y,14,14)||fromAbove)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,d.x,d.y)){
+   p.attackTargets.push(d.id);disableDrone(s,d,s.chip==='force'?'blade':'emp',out);p.attackConfirmed=true;p.attackCooldown=0;impact(s,COMBAT_TUNING.hitFreeze);
   }
  }
 }
@@ -288,19 +335,20 @@ function shoot(s:CombatState,g:CombatGuard,out:CombatEvent[]){
  out.push({...ev('shot',ox,oy,g.id),facing:g.facing,dx:Math.cos(angle),dy:Math.sin(angle)})}
 function updateCamera(s:CombatState,dt:number,out:CombatEvent[]){const c=COMBAT_ROOMS[s.room].camera;if(!c||s.panel?.disabled)return;const p=s.player;
  const tt=clamp((p.y-13-c.y)/(floor-c.y),0,1),center=c.x+(cameraFocusX(s)-c.x)*tt;
- const spotted=p.y>c.y+12&&near(p.x,center,c.range*tt+4)&&!p.dashTicks&&!concealed(s);
+ const spotted=p.y>c.y+12&&near(p.x,center,c.range*tt+4)&&!slideInvulnerable(p)&&!concealed(s);
  s.cameraHeat=clamp(s.cameraHeat+(spotted?2.7:-1.65)*dt,0,100);
  if(s.cameraHeat>=100&&!s.cameraAlarm){s.cameraAlarm=true;out.push(ev('camera',c.x,c.y));for(const g of s.guards)alarm(s,g,out)}
  if(s.cameraHeat<12)s.cameraAlarm=false;
 }
 function updateGuard(s:CombatState,g:CombatGuard,dt:number,out:CombatEvent[]){
- if(Math.abs(g.kickX)>.035){
+ if((!g.body||g.body.state==='standing')&&Math.abs(g.kickX)>.035){
   const room=COMBAT_ROOMS[s.room],platform=room.platforms.find(v=>Math.abs(v.y-g.y)<1&&g.x>=v.x-2&&g.x<=v.x+v.w+2);
   g.x=clamp(g.x+g.kickX*dt,platform?.x??8,platform?platform.x+platform.w:room.width-8);g.kickX*=Math.pow(.77,dt);
  }
  if(g.mode==='down')return;
  g.poseTime+=dt;g.shieldOpenTicks=Math.max(0,g.shieldOpenTicks-dt);
  if(g.stunTicks>0){g.stunTicks=Math.max(0,g.stunTicks-dt);return}
+ if(g.body&&g.body.state!=='standing')return;
  if(isSteamObscured(s,g.x,g.y-15)){if(g.mode==='windup'||g.mode==='alert'){g.mode='investigate';g.timer=48;g.lookDelay=12}return}
  const p=s.player,distance=Math.abs(p.x-g.x);
  if(g.mode==='windup'){
@@ -340,14 +388,14 @@ function updateGuard(s:CombatState,g:CombatGuard,dt:number,out:CombatEvent[]){
  if(g.alert>=76){alarm(s,g,out);return}
  if(g.mode==='patrol'&&g.alert>=20){g.mode='investigate';g.timer=89;g.lookDelay=15;return}
  if(g.mode==='investigate'){
-  g.lookDelay-=dt;g.timer-=dt;if(g.lookDelay<=0){g.facing=face(g.lastX-g.x,g.facing);if(Math.abs(g.lastX-g.x)>17)g.x=clamp(g.x+g.facing*.33*dt,g.left,g.right)}
+  g.lookDelay-=dt;g.timer-=dt;if(g.lookDelay<=0){g.facing=face(g.lastX-g.x,g.facing);if(Math.abs(g.lastX-g.x)>17)g.x=approach(g.x,clamp(g.lastX,g.left,g.right),.33*dt)}
   if(g.timer<=0&&g.alert<13){g.mode='patrol';g.timer=31}return;
  }
- if(g.timer>0){g.timer-=dt;return}g.x+=g.facing*(g.kind==='marksman'?.19:.31)*dt;
+ if(g.timer>0){g.timer-=dt;return}if(g.x<g.left-.5||g.x>g.right+.5){const to=clamp(g.x,g.left,g.right);g.facing=face(to-g.x,g.facing);g.x=approach(g.x,to,.49*dt);return}g.x+=g.facing*(g.kind==='marksman'?.19:.31)*dt;
  if(g.x<=g.left||g.x>=g.right){g.x=clamp(g.x,g.left,g.right);g.facing=g.facing===1?-1:1;g.timer=g.kind==='marksman'?95:55}
 }
 export const DRONE_SCAN_DEPTH=94;
-const DRONE_TELL=24, DRONE_BURST_GAP=8, HACK_TICKS=60;
+const DRONE_TELL=T.rangedTellFrames, DRONE_BURST_GAP=8, HACK_TICKS=60;
 function droneEvent(type:CombatEventType,d:CombatDrone,x=d.x,y=d.y):CombatEvent{
  return {type,x,y,id:d.id,kind:d.disabled,method:d.disabled,facing:d.facing};
 }
@@ -387,7 +435,7 @@ function updateDrone(s:CombatState,d:CombatDrone,dt:number,out:CombatEvent[]){
   d.vy=Math.min(4.8,d.vy+.22*dt);
   d.x=clamp(d.x+d.vx*dt,8,r.width-8);d.y+=d.vy*dt;d.vx*=Math.pow(.90,dt);
   if(d.y>=r.floor-5){d.y=r.floor-5;d.vx=d.vy=0;d.crashed=true;
-   if(d.disabled==='blade'||d.disabled==='deflect')crashNoise(s,d);
+   if(d.disabled==='blade'||d.disabled==='deflect'||d.disabled==='pulse')crashNoise(s,d);
    out.push(droneEvent('drone-crash',d));
   }
   return;
@@ -453,32 +501,37 @@ function intersects(x0:number,y0:number,x1:number,y1:number,x:number,y:number,w:
 function updateShots(s:CombatState,dt:number,out:CombatEvent[]){const p=s.player,r=COMBAT_ROOMS[s.room],alive:CombatProjectile[]=[];
  for(const b of s.projectiles){if(s.status!=='playing')break;const x0=b.x,y0=b.y;b.x+=b.vx*dt;b.y+=b.vy*dt;b.ttl-=dt;
   if(b.ttl<=0||b.x<0||b.x>r.width||b.y<14||b.y>r.floor+1)continue;
+  if(b.friendly){
+   if(!playerPulseContact(s,b,x0,y0,out,(g,dx,dy,pointBlank)=>hitGuard(s,g,dx,dy,{via:'fire',weapon:b.friendly,pointBlank},out),idx=>disableDrone(s,s.drones[idx],'pulse',out)))alive.push(b);
+   continue;
+  }
   if(doorOccludes(s,x0,y0,b.x,b.y))continue;
   // Rotate the swept segment into the stroke's reference frame: the same deflect
   // volume works for a low return, directly overhead and every diagonal.
-  const inWindow=s.chronoActive?p.attackTicks>=7&&p.attackTicks<=15:p.attackTicks>=14&&p.attackTicks<=15;
-  if(!b.reflected&&inWindow&&(p.attackX*b.vx+p.attackY*b.vy)<-.12){
-   const cx=p.x,cy=p.y-(p.crouched?9:16),ax=p.attackX,ay=p.attackY;
+  const inWindow=!p.weapon&&(p.attackPhase==='startup'||p.attackPhase==='active'||s.chronoActive&&p.attackPhase==='recovery'&&p.attackFrame<=7);
+  if(!b.reflected&&inWindow&&(p.attackAimX*b.vx+p.attackAimY*b.vy)<-.12){
+   const cx=p.strokeFromX,cy=p.strokeFromY,ax=p.attackAimX,ay=p.attackAimY;
+   const extended=Math.max(0,(p.x-cx)*ax+(p.y-(p.crouched?9:16)-cy)*ay);
    const bx0=x0-cx,by0=y0-cy,bx1=b.x-cx,by1=b.y-cy,w=s.chronoActive?12:8;
-   if(intersects(bx0*ax+by0*ay,by0*ax-bx0*ay,bx1*ax+by1*ay,by1*ax-bx1*ay,-1,-w,s.chronoActive?33:27,2*w)){
+   if(intersects(bx0*ax+by0*ay,by0*ax-bx0*ay,bx1*ax+by1*ay,by1*ax-bx1*ay,-1,-w,(s.chronoActive?33:27)+extended,2*w)){
     let dx=ax,dy=ay;
     if(!p.attackExplicit){
      const g=s.guards.find(v=>v.id===b.owner),d=s.drones.find(v=>v.id===b.owner),tx=g?.x??d?.x,ty=g?g.y-17:d?.y;
      if(tx!==undefined&&ty!==undefined){const vx=tx-b.x,vy=ty-b.y,len=Math.hypot(vx,vy);if(len>.01&&(vx*ax+vy*ay)/len>.48){dx=vx/len;dy=vy/len}}
     }
-    b.vx=dx*5.15;b.vy=dy*5.15;b.reflected=true;b.ttl=140;p.attackCooldown=0;
+    b.vx=dx*5.15;b.vy=dy*5.15;b.reflected=true;b.ttl=140;p.attackCooldown=0;p.attackConfirmed=true;p.attackParried=true;
     out.push({...ev('parry',b.x,b.y,b.owner),dx,dy,facing:face(dx,p.facing)});learn(s,'parry',out);impact(s,COMBAT_TUNING.parryFreeze);alive.push(b);continue;
    }
   }
   if(b.reflected){
    const drone=s.drones.find(d=>d.alert!=='disabled'&&intersects(x0,y0,b.x,b.y,d.x-8,d.y-5,16,10));
-   if(drone){disableDrone(s,drone,'deflect',out);s.hitStopTicks=3;continue}
-   const hit=s.guards.find(g=>{if(g.mode==='down')return false;const h=g.stunTicks>0?7:29,w=g.stunTicks>0?20:12;return intersects(x0,y0,b.x,b.y,g.x-w/2,g.y-h,w,h)});if(hit){const len=Math.hypot(b.vx,b.vy)||1;hitGuard(s,hit,true,b.vx/len,b.vy/len,out);continue}
+   if(drone){disableDrone(s,drone,'deflect',out);impact(s,3);continue}
+   const hit=s.guards.find(g=>{if(g.mode==='down')return false;const prone=g.stunTicks>0&&g.body?.state!=='airborne',h=prone?7:29,w=prone?20:12;return intersects(x0,y0,b.x,b.y,g.x-w/2,g.y-h,w,h)});if(hit){const len=Math.hypot(b.vx,b.vy)||1;hitGuard(s,hit,b.vx/len,b.vy/len,{via:'reflect'},out);continue}
   }
   else{
    // Foreground cover intercepts pulse traces. Neither a crouched body in cover nor a dash is punished behind it.
    if(r.cover.some(c=>intersects(x0,y0,b.x,b.y,c.x,c.y,c.w,c.h)))continue;
-   const hh=p.crouched?16:31;if(!p.dashTicks&&intersects(x0,y0,b.x,b.y,p.x-5,p.y-hh,10,hh)){hurt(s,b.owner,out);continue}
+   const hh=combatMotionHeight(p);if(!slideInvulnerable(p)&&intersects(x0,y0,b.x,b.y,p.x-5,p.y-hh,10,hh)){hurt(s,b.owner,out);continue}
   }
   alive.push(b)
  }s.projectiles=alive;
@@ -488,7 +541,7 @@ export function canExitCombat(s:CombatState):boolean{
  return s.room!==3||s.guards.every(g=>g.kind!=='warden'||g.mode==='down');
 }
 export function combatExitHint(s:CombatState):string|null{return canExitCombat(s)?null:s.room===0?'Спрячься за ящиком [S] или выведи дозорного из строя.':'Щит держит удар спереди. Зайди с тыла, зайди сверху или сбей щит броском.'}
-export function combatInteraction(s:CombatState):'evidence'|'charm'|'filter'|'exit'|'locked'|'descend'|'hack'|'pickup'|'open-door'|null{
+export function combatInteraction(s:CombatState):'evidence'|'charm'|'filter'|'exit'|'locked'|'descend'|'hack'|'pickup'|'open-door'|'weapon'|'takedown'|null{
  const p=s.player,r=COMBAT_ROOMS[s.room];
  for(const item of r.interactables){
   if(item.id==='charm'&&!s.filterSeen)continue;
@@ -501,9 +554,11 @@ export function combatInteraction(s:CombatState):'evidence'|'charm'|'filter'|'ex
  // Every position that advertises E above this door also accepts a new E below.
  if(s.room===2&&p.y!==r.floor&&near(p.x,r.exitX,exitReach))return standsOnBridge(p,r)?'descend':null;
  if(near(p.x,r.exitX,exitReach)&&near(p.y,r.floor,20)){
-  if(!canExitCombat(s))return 'locked';
+  if(!canExitCombat(s))return combatTakedownTarget(s)?'takedown':'locked';
   return s.room===3&&!s.filterSeen?'filter':'exit';
  }
+ if(combatTakedownTarget(s))return 'takedown';
+ if(combatWeaponTarget(s))return 'weapon';
  return envInteraction(s);
 }
 // The crushed filter is the purpose of this trip, not a collectible. Stop once for
@@ -513,7 +568,10 @@ function seeFilter(s:CombatState,out:CombatEvent[]){
  s.filterSeen=true;out.push(ev('filter',brokenFilter.x,brokenFilter.y-20,'filter'));
 }
 function interact(s:CombatState,out:CombatEvent[]){const action=combatInteraction(s),p=s.player;if(action==='locked'){out.push(ev('block',p.x,p.y,'door'));return}
- if(action==='pickup'||action==='open-door'){envInteract(s,action,out);return}
+ if(p.takedownTicks)return;
+ if(action==='weapon'){pickupWeapon(s,out);return}
+ if(action==='takedown'){const g=combatTakedownTarget(s);if(g)startTakedown(s,g,out);return}
+ if(action==='pickup'||action==='open-door'){if(action==='pickup'&&p.weapon)releaseForProp(s,out);envInteract(s,action,out);return}
  if(action==='filter'){seeFilter(s,out);return}
  if(action==='descend'){dropThrough(p);out.push(ev('descend',p.x,p.y));return}
  if(action==='exit'){s.status='exit';s.chronoActive=false;out.push(ev('clear',p.x,p.y,COMBAT_ROOMS[s.room].id),ev('exit',p.x,p.y));return}
@@ -524,7 +582,7 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
  const out:CombatEvent[]=[];rehydrateCombat(s);
  const held=(i.jump?1:0)|(i.dash?2:0)|(i.attack?4:0)|(i.interact?8:0)|(i.throw?16:0),pressed=held&~s.held;s.held=held;
  if(s.status!=='playing')return out;s.tick++;const p=s.player;
- if(pressed&1)p.jumpBuffer=6;if(pressed&2)p.dashBuffer=5;
+ if(pressed&1)p.jumpBuffer=T.jumpBufferFrames;if(pressed&2)p.dashBuffer=5;
  if(pressed&4){const a=aimVector(i,p.facing);p.pendingAimX=a.x;p.pendingAimY=a.y;p.pendingExplicit=a.explicit;p.attackBuffer=6}
  if(pressed&16){const a=aimVector(i,p.facing);p.throwX=a.x;p.throwY=a.y;p.throwBuffer=1}
  if(s.hitStopTicks>0){s.hitStopTicks--;if(pressed&8)interact(s,out);return out}
@@ -533,16 +591,18 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
  if(s.chronoActive){s.charge=Math.max(0,s.charge-.64);s.chargeDelay=27;learn(s,'chrono',out);if(s.charge<.64)s.chronoLatch=true}
  else if(s.chargeDelay>0)s.chargeDelay--;else s.charge=Math.min(100,s.charge+.39);
  const dt=s.chronoActive?COMBAT_TUNING.chronoScale:1;s.worldTime+=dt;
- movePlayer(s,i,out);
+ moveActOnePlayer(s,i,out,actionFrame);
  stepEnv(s,p.throwBuffer?{...i,aimX:p.throwX,aimY:p.throwY}:i,p.throwBuffer>0,dt,out);p.throwBuffer=0;
  if(out.some(e=>e.type==='prop-throw'))learn(s,'throw',out);
+ updateLooseWeapons(s,dt,out);
+ swing(s,out);updatePanel(s,!!i.interact,out);updateCamera(s,dt,out);
+ for(const g of s.guards){if(s.status!=='playing')break;updateGuard(s,g,dt,out)}
+ if(s.status==='playing')stepGuardBodies(s,dt,out);
+ if(s.status==='playing')for(const d of s.drones)updateDrone(s,d,dt,out);
+ if(s.status==='playing')updateShots(s,dt,out);
  if(s.room===2&&out.some(e=>e.type==='door-breach')){
   for(const seed of reserveGuards(s.room))if(!s.guards.some(g=>g.id===seed.id))s.guards.push(seedGuard(seed));
  }
- swing(s,out);updatePanel(s,!!i.interact,out);updateCamera(s,dt,out);
- for(const g of s.guards){if(s.status!=='playing')break;updateGuard(s,g,dt,out)}
- if(s.status==='playing')for(const d of s.drones)updateDrone(s,d,dt,out);
- if(s.status==='playing')updateShots(s,dt,out);
  if(s.status==='playing'){
   const table=s.room===3&&!s.filterSeen&&canExitCombat(s)?brokenFilter:null;
   // Aiming for the visible crate allows E immediately. Crossing its far edge
@@ -550,7 +610,7 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
   if(table&&p.grounded&&near(p.y,table.y,2)&&p.x>=table.x+12)seeFilter(s,out);
   else if(pressed&8)interact(s,out);
  }
- p.dashTicks=Math.max(0,p.dashTicks-1);p.attackTicks=Math.max(0,p.attackTicks-1);return out;
+ p.dashTicks=Math.max(0,p.dashTicks-1);return out;
 }
 
 

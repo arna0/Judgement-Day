@@ -5,7 +5,7 @@ type Cel={paper:HTMLCanvasElement;pen:Pen;x:number;y:number;at:number};
 export type ActOneExposure={slots:Cel[];write:number;size:number;lastTick:number};
 export const createActOneExposure=():ActOneExposure=>({slots:[],write:0,size:0,lastTick:-100});
 export function resetActOneExposure(s:ActOneExposure){s.write=s.size=0;s.lastTick=-100}
-type GhostFrame={x:number;y:number;cameraX:number;tick:number;chrono:boolean;reducedMotion?:boolean;
+type GhostFrame={x:number;y:number;cameraX:number;tick:number;chrono:boolean;slide?:boolean;reducedMotion?:boolean;
   paint:(scratch:Pen,x:number,y:number)=>void};
 const N=6, W=88,H=72,AX=44,AY=54;
 const clamp=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
@@ -16,7 +16,7 @@ function alloc(c:Pen):Cel|null {
   pen.imageSmoothingEnabled=false;return {paper,pen,x:0,y:0,at:0};
 }
 export function paintActOneGhosts(c:Pen,s:ActOneExposure,f:GhostFrame):void{
-  if(!f.chrono||f.reducedMotion){if(s.size)resetActOneExposure(s);return}
+  if((!f.chrono&&!f.slide)||f.reducedMotion){if(s.size)resetActOneExposure(s);return}
   if(!Number.isFinite(f.x+f.y+f.cameraX+f.tick))return;
   if(f.tick<s.lastTick)resetActOneExposure(s);
   const x=Math.round(f.x),y=Math.round(f.y),cam=Math.round(f.cameraX),a=c.globalAlpha;
@@ -25,13 +25,13 @@ export function paintActOneGhosts(c:Pen,s:ActOneExposure,f:GhostFrame):void{
   const moved=!prev||Math.abs(prev.x-x)+Math.abs(prev.y-y)>1;
   c.save();c.imageSmoothingEnabled=false;
   try{
-    for(let back=s.size;back>0;back--){
+    for(let back=Math.min(f.chrono?N:4,s.size);back>0;back--){
       const p=s.slots[(s.write+N-back)%N],age=f.tick-p.at;
-      if(age<1||age>=22||(p.x===x&&p.y===y))continue;
-      c.globalAlpha=a*(1-age/22)*.58;
+      const life=f.chrono?22:12;if(age<1||age>=life||(p.x===x&&p.y===y))continue;
+      c.globalAlpha=a*(1-age/life)*(f.chrono?.58:.36);
       c.drawImage(p.paper,p.x-cam-AX,p.y-AY);
     }
-    if(!moved||f.tick-s.lastTick<3)return;
+    if(!moved||f.tick-s.lastTick<(f.chrono?3:2))return;
     const p=s.slots[s.write]??alloc(c);if(!p)return;
     const n=p.pen;n.save();
     try{
@@ -43,7 +43,7 @@ export function paintActOneGhosts(c:Pen,s:ActOneExposure,f:GhostFrame):void{
     s.write=(s.write+1)%N;s.size=Math.min(N,s.size+1);s.lastTick=f.tick;
   }finally{c.restore()}
 }
-type Tracer={x:number;y:number;vx:number;vy:number;reflected?:boolean;thrown?:boolean;chrono:boolean;reducedMotion?:boolean};
+type Tracer={x:number;y:number;vx:number;vy:number;reflected?:boolean;thrown?:boolean;chrono:boolean;reducedMotion?:boolean;readable?:boolean};
 /** Native run-length raster (no 2D stroke antialiasing, no per-pixel colour allocations). */
 export function chronoRaster(c:Pen,ink:string,alpha:number,x0:number,y0:number,x1:number,y1:number,width=1){
   let x=Math.round(x0),y=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);
@@ -62,6 +62,18 @@ export function paintActOneTracer(c:Pen,o:Tracer):void{
   if(!Number.isFinite(o.x+o.y+o.vx+o.vy)||o.x< -50||o.x>434||o.y< -50||o.y>266)return;
   const a=c.globalAlpha,x=Math.round(o.x),y=Math.round(o.y),v=Math.hypot(o.vx,o.vy);
   const dx=v?o.vx/v:1,dy=v?o.vy/v:0;
+  if(o.readable&&!o.thrown){
+    const length=Math.round(clamp(18+v*.75,18,24));
+    // A continuous warm wake points backwards; transferred rounds have a cool return.
+    // Reduced motion retains the exact direction and the white head but drops the soft glow.
+    const cold=!!o.reflected,outer=cold?'#346fa1':'#b64135',inner=cold?'#64cfdf':'#ff8151';
+    c.save();
+    if(!o.reducedMotion){c.globalCompositeOperation='lighter';chronoRaster(c,outer,a*.28,x-dx*length,y-dy*length-1,x,y-1,3);}
+    c.globalCompositeOperation='source-over';
+    chronoRaster(c,outer,a*.86,x-dx*length,y-dy*length,x,y,2);
+    chronoRaster(c,inner,a,x-dx*(length*.77),y-dy*(length*.77),x,y);
+    c.fillStyle='#fff9ed';c.globalAlpha=a;c.fillRect(x-2,y-1,4,2);c.restore();return;
+  }
   const length=o.chrono?(o.reducedMotion?11:o.thrown?26:clamp(19+v*2,22,39)):(o.thrown?0:5);
   const cold=o.reflected||o.thrown,edge=cold?'#4164a8':'#a04376',mid=cold?'#599dd8':'#f27e9b',tip=cold?'#86fcfa':'#ffc291';
   c.save();

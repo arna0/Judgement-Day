@@ -99,3 +99,7 @@
  #a1-choices{gap:1px}#a1-choices button{min-height:19px;padding:.11em .38em}
 }
 @media(prefers-reduced-motion:reduce){.a1-paper.is-protocol{animation:none}}
+
+/* Heat-only objective and inventory are quiet instrument labels, not floating world cards. */
+.a1-in-combat .a1-goal{top:16%;max-width:38%;font-size:.76em;background:none;border:0;padding:0;text-align:right;color:#becbd0;text-shadow:1px 1px #080d17}
+.a1-in-combat .a1-hand{background:none;border:0;padding:0 .15em;color:#e0cba9;text-shadow:1px 1px #080d17;white-space:nowrap}

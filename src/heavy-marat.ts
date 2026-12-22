@@ -1,6 +1,8 @@
 // Original, integer-pixel hero atlas. Every frame uses the same foot origin.
+import type {CombatWeaponKind} from './types/contracts.ts';
+export type DeepPoseStyle='base'|'start'|'wall-slide'|'wall-jump'|'cqc'|'takedown';
 export type HeavyPose='idle'|'walk'|'run'|'brake'|'anticipation'|'rise'|'apex'|'fall'|'land'|'dash'|'windup'|'strike'|'recover';
-type Args={pose:HeavyPose;frame:number;age:number;facing:number;chip:string;armed:boolean;reduce:boolean;aimX?:number;aimY?:number;airborne?:boolean};
+type Args={pose:HeavyPose;frame:number;age:number;facing:number;chip:string;armed:boolean;reduce:boolean;aimX?:number;aimY?:number;airborne?:boolean;deep?:boolean;style?:DeepPoseStyle;weapon?:CombatWeaponKind|null;combo?:number;recoil?:number};
 type P=readonly [number,number];
 type Limb=readonly [P,P];
 type Rig={hip:P;shoulder:P;legs:readonly [Limb,Limb];arms:readonly [Limb,Limb];arc?:P};
@@ -104,8 +106,10 @@ const X0=-79,Y0=-75,W=159,H=75;
 class Raster {
   private data:string[];
   private rows:number;
+  mirrorAround:number|null=null;
   constructor(extra=0){this.rows=H+extra;this.data=Array<string>(W*this.rows).fill('');}
   p(x:number,y:number,c:string) {
+    if(this.mirrorAround!==null)x=2*this.mirrorAround-x;
     if(x>=X0&&x<X0+W&&y>=Y0&&y<Y0+this.rows)this.data[(y-Y0)*W+x-X0]=c;
   }
   r(x:number,y:number,w:number,h:number,c:string) {
@@ -286,10 +290,95 @@ function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolea
   }
   return p.spans();
 }
+// Heat-only acting, using the identical compact skeleton, skin, face, boots and inks.
+// Upper-body pitch is produced about the belt; the belt never backs away from the feet.
+const startCels=[
+ k([0,-17],[2,-32],[l(-4,-9,-6,-2),l(5,-8,7,-2)],[l(2,-24,6,-21),l(-3,-23,-3,-18)]),
+ k([0,-18],[5,-32],[l(-7,-10,-8,-3),l(7,-9,8,-2)],[l(4,-24,9,-22),l(0,-25,-2,-21)]),
+];
+const runCels:Rig[]=poses.run.map(r=>{
+ const sx=r.hip[0]+9,dx=sx-r.shoulder[0];const shifted=([e,w]:Limb):Limb=>[[e[0]+dx,e[1]],[w[0]+dx,w[1]]];
+ return {...r,shoulder:[sx,r.shoulder[1]],arms:[shifted(r.arms[0]),shifted(r.arms[1])]};
+});
+const slideCels=[
+ k([-5,-10],[12,-17],[l(-11,-6,-16,-2),l(6,-7,14,-2)],[l(7,-10,4,-8),l(13,-12,17,-12)]),
+ k([-5,-9],[12,-15],[l(-12,-5,-17,-2),l(6,-6,15,-2)],[l(7,-9,4,-7),l(14,-11,18,-10)]),
+];
+const wallSlideCels=[
+ k([0,-18],[1,-32],[l(1,-11,-4,-3),l(6,-11,7,-5)],[l(7,-27,7,-33),l(-2,-22,3,-18)]),
+ k([0,-17],[1,-32],[l(0,-10,-5,-2),l(6,-11,7,-5)],[l(7,-26,7,-32),l(-2,-22,3,-18)]),
+];
+const wallJumpCels=[
+ k([-1,-19],[6,-33],[l(-8,-13,-10,-7),l(8,-12,8,-6)],[l(1,-25,-4,-24),l(10,-30,12,-32)]),
+ k([0,-19],[5,-33],[l(-8,-11,-8,-3),l(8,-15,6,-9)],[l(0,-26,-4,-25),l(9,-27,12,-29)]),
+];
+const grappleCels=[
+ k([-1,-16],[4,-29],[l(-7,-7,-8,-2),l(7,-8,8,-2)],[l(8,-21,11,-24),l(3,-21,9,-20)]),
+ k([-2,-13],[8,-24],[l(-8,-6,-10,-2),l(9,-7,11,-2)],[l(11,-16,15,-13),l(6,-16,12,-12)]),
+];
+function series(a:Args){
+ if(!a.deep)return poses[a.pose];
+ if(a.style==='start')return startCels;
+ if(a.style==='wall-slide')return wallSlideCels;
+ if(a.style==='wall-jump')return wallJumpCels;
+ if(a.style==='takedown')return grappleCels;
+ if(a.pose==='run')return runCels;
+ if(a.pose==='dash')return slideCels;
+ return poses[a.pose];
+}
+// The three pickup silhouettes are fictional icons made in the game's existing palette.
+function propPixel(p:Raster,wrist:P,cs:number,sn:number,kind:CombatWeaponKind){
+ const reach=kind==='pistol'?6:kind==='smg'?9:13;
+ const at=(d:number,h:number):P=>[Math.round(wrist[0]+d*cs-h*sn),Math.round(wrist[1]+d*sn+h*cs)];
+ p.line(at(-1,-1),at(reach,-1),1.35,INK);p.line(at(0,-1),at(reach-1,-1),.68,ALLOY);
+ p.line(at(0,0),at(-1,2),.83,JOINT);p.line(at(1,-2),at(Math.min(5,reach-2),-2),.55,ALLOY_RIM);
+ if(kind==='shotgun'){p.line(at(3,0),at(7,0),.65,'#805e5b');p.p(...at(reach,-1),CLOTH_RIM)}
+ if(kind==='smg'){p.line(at(3,0),at(4,3),.92,INK);p.line(at(-4,0),at(0,0),.75,JOINT)}
+}
+function carriedCell(source:Rig,pose:HeavyPose,index:number,left:boolean,kind:CombatWeaponKind,bin:number,recoil:number):Span[]{
+ const p=new Raster(4),r=compact(source),[sx,sy]=r.shoulder,[hx,hy]=r.hip;
+ // Lower body is in locomotion space. Independently mirror the upper-body pass about
+ // the shoulder for backward aim, keeping both hip sockets and the neck connected.
+ const flip=bin>4&&bin<12,bodyLeft=flip?!left:left,rad=bin*Math.PI/8,cs=Math.abs(Math.cos(rad)),sn=Math.sin(rad);
+ const [a,b]=stepContacts(pose,index);
+ leg(p,[hx+2,hy-1],r.legs[left?1:0],false,left?b:a);
+ leg(p,[hx-2,hy-1],r.legs[left?0:1],true,left?a:b);
+ const q:Rig=flip?{...r,hip:[2*sx-hx,hy]}:r;if(flip)p.mirrorAround=sx;
+ const d=(kind==='pistol'?9:10)-recoil,wrist:P=[Math.round(sx+cs*d),Math.round(sy+3+sn*d)];
+ const support:P=kind==='pistol'?[wrist[0]-1,wrist[1]+1]:[Math.round(wrist[0]+cs*3),Math.round(wrist[1]+sn*3+1)];
+ const bend=(sx_:number,sy_:number,pt:P,low:number):P=>[Math.round((pt[0]+sx_)*.5-(sn<-.5?1:0)),Math.round((pt[1]+sy_)*.5+low)];
+ arm(p,[sx+4,sy+1],[bend(sx+4,sy+1,support,2),support],false,!bodyLeft);
+ torso(p,q);face(p,sx+(pose==='idle'?-1:1),sy);
+ arm(p,[sx-5,sy+1],[bend(sx-5,sy+1,wrist,3),wrist],true,bodyLeft);
+ propPixel(p,wrist,cs,sn,kind);p.p(q.hip[0]+1,hy,BRASS);
+ p.mirrorAround=null;return p.spans();
+}
+function comboCell(source:Rig,pose:HeavyPose,index:number,left:boolean,combo:number,bin:number):Span[]{
+ const p=new Raster(22),r=compact(source),[sx,sy]=r.shoulder,[hx,hy]=r.hip;
+ const angle=bin*Math.PI/8,x=Math.cos(angle),y=Math.sin(angle),active=pose==='strike',pre=pose==='windup',beat=index%3;
+ const at=(origin:P,d:number,n:number):P=>[Math.round(origin[0]+d*x-n*y),Math.round(origin[1]+d*y+n*x)];
+ const shoulder:P=[sx+(left?-5:4),sy+1],reach=pre?3:active?[10,15,13][beat]:7;
+ let metal:Limb,natural:Limb,farLeg:Limb=r.legs[0],nearLeg:Limb=r.legs[1];const naturalS:P=[sx+(left?4:-5),sy+1];
+ if(combo===0){
+  metal=[at(shoulder,reach*.52,active?-3:2),at(shoulder,reach,active?-1:2)];
+  natural=[at(naturalS,-2,6),at(naturalS,3,5)];
+ }else if(combo===1){
+  metal=[at(shoulder,reach+1,1),at(shoulder,Math.max(3,reach-5),-2)];
+  natural=[at(naturalS,-3,4),at(naturalS,-1,8)];
+ }else{
+  metal=[at(shoulder,4,3),at(shoulder,3,-1)];natural=[at(naturalS,-3,4),at(naturalS,-1,7)];
+  if(active){const slot:P=[hx,hy];nearLeg=[at(slot,reach*.6,-3),at(slot,reach+6,0)];}
+ }
+ leg(p,[hx+2,hy-1],farLeg,false,'flat');
+ arm(p,[sx+4,sy+1],left?natural:metal,false,!left);
+ leg(p,[hx-2,hy-1],nearLeg,true,'flat');torso(p,r);face(p,sx+1,sy);
+ arm(p,[sx-5,sy+1],left?metal:natural,true,left);
+ p.p(hx+1,hy,BRASS);return p.spans();
+}
 const bank=new Map<string,Span[]>();
 export function drawHeavyMarat(c:CanvasRenderingContext2D,x:number,y:number,a:Args):void {
   if(!Number.isFinite(x)||!Number.isFinite(y))return;
-  const frames=poses[a.pose],frame=Number.isFinite(a.frame)?Math.floor(a.frame):0;
+  const frames=series(a),frame=Number.isFinite(a.frame)?Math.floor(a.frame):0;
   const repeat=a.pose==='walk'||a.pose==='run';
   const held=a.pose==='strike'?1:repeat?1:0;
  const rest=Math.max(0,Number.isFinite(a.age)?Math.floor(a.age):0)%152;
@@ -297,12 +386,19 @@ export function drawHeavyMarat(c:CanvasRenderingContext2D,x:number,y:number,a:Ar
  const index=a.reduce?held:repeat?((frame%frames.length)+frames.length)%frames.length:
    a.pose==='idle'&&frame===0?restCel:Math.max(0,Math.min(frames.length-1,frame));
   const force=a.chip==='force',left=a.facing<0;
-  const direction=a.armed&&frames[index].arc&&Number.isFinite(a.aimX)&&Number.isFinite(a.aimY)?
+  const directed=!!(a.deep&&(a.weapon||a.style==='cqc')||a.armed&&frames[index].arc);
+  const direction=directed&&Number.isFinite(a.aimX)&&Number.isFinite(a.aimY)?
     (Math.round(Math.atan2(a.aimY!,a.aimX!*(left?-1:1))*8/Math.PI)+16)%16:0;
   const airReach=direction>0&&!!a.airborne;
-  const key=a.pose+':'+index+':'+(a.armed?1:0)+':'+(force?1:0)+':'+(left?1:0)+':'+direction+':'+Number(airReach);
+  const recoil=a.weapon&&a.recoil&&a.recoil>=(a.weapon==='pistol'?7:a.weapon==='shotgun'?17:4)?2:0;
+  const deepKey=a.deep?':heat:'+(a.style||'base')+':'+(a.weapon||'bare')+':'+(a.combo||0)+':'+recoil:'';
+  const key=deepKey+a.pose+':'+index+':'+(a.armed?1:0)+':'+(force?1:0)+':'+(left?1:0)+':'+direction+':'+Number(airReach);
   let cell=bank.get(key);
-  if(!cell){cell=craft(frames[index],a.pose,index,a.armed,force,left,direction,airReach);bank.set(key,cell);}
+  if(!cell){cell=a.deep&&a.weapon?carriedCell(frames[index],a.pose,index,left,a.weapon,direction,recoil):
+    a.deep&&a.style==='cqc'?comboCell(frames[index],a.pose,index,left,(a.combo??0)%3,direction):
+    craft(frames[index],a.pose,index,a.armed,force,left,direction,airReach);
+    bank.set(key,cell);
+  }
   const px=Math.floor(x),py=Math.floor(y);
   c.imageSmoothingEnabled=false;
   for(const s of cell){
