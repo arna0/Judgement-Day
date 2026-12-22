@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createCombat,stepCombat} from '../src/act-one-combat.ts';
 import {deepHeroPose,type DeepHeroSample} from '../src/act-one-motion.ts';
 import {drawHeavyMarat} from '../src/heavy-marat.ts';
+import {maratSprite} from '../src/marat-sprites.ts';
 import {DEEP_COMBAT_TUNING as T} from '../src/types/contracts.ts';
 
 function room(){
@@ -14,6 +15,25 @@ function cel(p:DeepHeroSample,reduce=false){
  drawHeavyMarat(pen as unknown as CanvasRenderingContext2D,0,0,{...p,chip:'quiet',reduce});
  return spans;
 }
+test('the supplied sheet covers both starts, sprint, jump and wall poses on the native grid',()=>{
+ const p=deepHeroPose(room());
+ const groups=[
+  ['walk','start',4],['run','base',16],['rise','base',4],['apex','base',3],
+  ['fall','base',4],['fall','wall-slide',3],['rise','wall-jump',4],
+ ] as const;
+ for(const [pose,style,count] of groups)for(const left of [false,true]){
+  const ids=new Set();
+  for(let i=0;i<count;i++){
+   const spans=maratSprite({...p,pose,style},i,left);
+   assert.ok(spans&&spans.length>50);
+   assert.ok(spans.every(s=>s.x>=-24&&s.x+s.w<=24&&s.y<0&&s.y>=-38&&s.c));
+   ids.add(spans);
+  }
+  assert.equal(ids.size,count);
+ }
+ assert.equal(maratSprite({...p,pose:'run',weapon:'smg'},0,false),undefined);
+ assert.equal(maratSprite({...p,pose:'strike',style:'cqc'},0,false),undefined);
+});
 test('sprint footfalls match alternating heel contacts and the flight cel clears both boots',()=>{
  for(const dir of [-1,1]){
   const s=room(),p=s.player;p.x=104;

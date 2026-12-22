@@ -1,5 +1,6 @@
 // Original, integer-pixel hero atlas. Every frame uses the same foot origin.
 import type {CombatWeaponKind} from './types/contracts.ts';
+import {maratSprite} from './marat-sprites.ts';
 import {airCels,runCels,creepCels,startCels,k,l,type Rig,type P,type Limb} from './act-one-poses.ts';
 export type DeepPoseStyle='base'|'start'|'creep'|'wall-slide'|'wall-jump'|'slide-jump'|'cqc'|'parry'|'takedown';
 export type HeavyPose='idle'|'walk'|'run'|'brake'|'anticipation'|'rise'|'apex'|'fall'|'land'|'dash'|'windup'|'strike'|'recover';
@@ -436,7 +437,7 @@ export function drawHeavyMarat(c:CanvasRenderingContext2D,x:number,y:number,a:Ar
   const recoil=a.weapon&&a.recoil&&a.recoil>=(a.weapon==='pistol'?7:a.weapon==='shotgun'?17:4)?2:0;
   const deepKey=a.deep?':heat:'+(a.style||'base')+':'+(a.weapon||'bare')+':'+(a.combo||0)+':'+recoil:'';
   const key=deepKey+a.pose+':'+index+':'+(a.armed?1:0)+':'+(force?1:0)+':'+(left?1:0)+':'+direction+':'+Number(airReach);
-  let cell=bank.get(key);
+  let cell=maratSprite(a,index,left)??bank.get(key);
   if(!cell){cell=a.deep&&a.weapon?carriedCell(frames[index],a.pose,index,left,a.weapon,direction,recoil):
     melee?comboCell(frames[index],a.pose,index,left,(a.combo??0)%3,direction,airReach,a.style==='parry'):
     craft(frames[index],a.pose,index,a.armed,force,left,direction,airReach,
