@@ -7,7 +7,7 @@ type Pen=CanvasRenderingContext2D;
 type Pt={x:number;y:number};
 type Hit=Pt&{type:string;dx?:number;dy?:number;combo?:number;weapon?:CombatWeaponKind;pointBlank?:boolean;via?:string;kind?:string};
 const W=384,H=216,clamp=(x:number,l:number,h:number)=>Math.min(h,Math.max(l,x));
-export type CombatView={room:number;lead:number;camera:number;width:number;height:number;left:number;top:number;zoomAt:number;flashAt:number;lastFlash:number;flash:boolean;recoilAt:number;busyUntil:number;rx:number;ry:number;emptyUntil:number;tick:number};
+export type CombatView={room:number;lead:number;camera:number;width:number;height:number;left:number;top:number;zoomAt:number;flashAt:number;lastFlash:number;flash:boolean;contact?:Pt;recoilAt:number;busyUntil:number;rx:number;ry:number;emptyUntil:number;tick:number};
 export const createCombatView=():CombatView=>({room:-1,lead:0,camera:0,width:W,height:H,left:0,top:0,zoomAt:-999,flashAt:-999,lastFlash:-999,flash:false,recoilAt:-999,busyUntil:-999,rx:0,ry:0,emptyUntil:-999,tick:-1});
 /** Mouse coordinates are undo-projected through exactly the last image the player saw. */
 export function viewPoint(p:Pt,v:CombatView):Pt{return {x:(p.x-v.camera)*v.width/W+v.left,y:p.y*v.height/H+v.top}}
@@ -24,7 +24,9 @@ export function stepCombatView(v:CombatView,s:CombatState,tick:number,cursor:Pt|
  }
  for(const e of events){
   const heavy=e.type==='parry'||e.type==='body-wall'||e.type==='hit'&&(e.combo===2||e.pointBlank===true||e.via==='takedown');
-  if(!reduced&&heavy&&s.hitStopTicks>0&&tick-v.lastFlash>=30)v.flashAt=v.lastFlash=tick;
+  if(!reduced&&heavy&&s.hitStopTicks>0&&tick-v.lastFlash>=30){
+   v.flashAt=v.lastFlash=tick;v.contact={x:e.x,y:e.y};
+  }
   if(e.type==='parry'||e.type==='takedown')v.zoomAt=tick;
   if(e.type==='weapon-empty')v.emptyUntil=tick+24;
   const n=e.type==='body-wall'||e.type==='parry'||e.type==='clash'||e.pointBlank?3:e.type==='hit'||e.type==='door-impact'?2:e.type==='weapon-shot'?(e.weapon==='shotgun'?3:1):e.type==='shot'&&Math.abs(e.x-p.x)<115?1:0;
@@ -46,21 +48,29 @@ function backing(c:Pen){
  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)return;
  ctx.imageSmoothingEnabled=false;surface={canvas,ctx};surfaces.set(c,surface);return surface;
 }
-/** Nearest-neighbor transform AFTER native rasterization: zoom never blurs fractional vector geometry.
- * An impact frame is a high-contrast monochrome negative restricted to the impact shutter,
- * not a clear-to-white flash. The original composition, actor positions and HUD stay visible. */
+/** Snap the two-frame exposure to the actual point of contact, including the
+ * recoil transform. Keep the level and the HUD readable around it. */
+function impactFrame(c:Pen,v:CombatView){
+ if(!v.contact)return;
+ const {x,y}=viewPoint(v.contact,v),first=v.tick===v.flashAt;
+ const length=first?36:23;
+ const mag=Math.hypot(v.rx,v.ry)||1,dx=v.rx/mag,dy=v.ry/mag;
+ c.fillStyle='#060e21';c.globalAlpha=first?.56:.32;c.fillRect(0,0,W,H);
+ c.globalCompositeOperation='difference';
+ chronoRaster(c,'#badbea',.78,x-dx*length,y-dy*length-1,x+dx*length,y+dy*length-1,3);
+ c.globalCompositeOperation='source-over';
+ chronoRaster(c,'#f9ffee',1,x-dx*length*.48,y-dy*length*.48,x+dx*length*1.25,y+dy*length*1.25);
+ chronoRaster(c,'#95e4ee',.93,x-dy*12,y+dx*12,x+dy*12,y-dx*12);
+ chronoRaster(c,'#fffade',1,x-3,y-3,x+3,y+3,2);
+ chronoRaster(c,'#fffade',1,x+3,y-3,x-3,y+3,2);
+}
+/** Nearest-neighbor transform after native rasterization keeps pixel edges crisp. */
 export function finishCombatFrame(c:Pen,v:CombatView){
  if(!v.flash&&v.left===0&&v.top===0&&v.width===W&&v.height===H)return;
  const b=backing(c);if(!b)return;b.ctx.drawImage(c.canvas,0,0);
  c.save();c.imageSmoothingEnabled=false;c.fillStyle='#070811';c.fillRect(0,0,W,H);
- // Difference + saturation composition uses ordinary Canvas2D raster ops, including in
- // software Chromium. At zero muzzle brightness the background never jumps to full white.
  c.drawImage(b.canvas,v.left,v.top,v.width,v.height);
- if(v.flash){
-  c.globalCompositeOperation='saturation';c.fillStyle='#808080';c.fillRect(0,0,W,H);
-  c.globalCompositeOperation='difference';c.fillStyle='#bbbbbb';c.fillRect(0,0,W,H);
-  c.globalCompositeOperation='multiply';c.fillStyle='#cacaca';c.fillRect(0,0,W,H);
- }
+ if(v.flash)impactFrame(c,v);
  c.restore();
 }
 export type KeyTarget=Pt&{id:string;key:'E'|'J';label:string;footX:number;footY:number};

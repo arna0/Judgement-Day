@@ -177,11 +177,15 @@ function hurt(s:CombatState,source:string,out:CombatEvent[]){const p=s.player;
  p.hp=0;p.hurtTicks=49;out.push(ev('hurt',p.x,p.y-15,source));
  if(p.hp===0){s.status='slip';s.slips++;s.lastSlip=source;s.chronoActive=false;out.push(ev('slip',p.x,p.y-15,source))}}
 type HitInfo={via:'melee'|'reflect'|'fire'|'takedown';weapon?:CombatWeaponKind;pointBlank?:boolean};
+function confirmContact(p:CombatPlayer){
+ p.attackConfirmed=true;p.attackCooldown=0;
+ if(!p.grounded)ensureMotion(p).rebound=T.reboundFrames;
+}
 function finishGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,out:CombatEvent[]){
  if(g.mode==='down')return;
  g.mode='down';g.timer=0;g.hp=0;g.alert=0;g.stunTicks=0;g.defeat=s.chip==='quiet'?'ko':'kill';
  const p=s.player;p.attackCooldown=0;
- if(hit.via==='melee'){p.attackConfirmed=true;p.comboWindow=28}
+ if(hit.via==='melee'){confirmContact(p);p.comboWindow=28}
  if(g.defeat==='ko')s.trial.knockouts++;else s.trial.kills++;
  // Preserve sole location for the first cinematic contact, then simulate the body
  // independently. Bodies are never counted by the environment / impulse system.
@@ -208,7 +212,7 @@ function hitGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,ou
    out.push({...ev('block',g.x+g.facing*7,g.y-20,g.id),dx,dy,...hit,facing:g.facing});
    if(melee)recoilFromGuard(s,g,dx);impact(s,COMBAT_TUNING.hitFreeze);return;
   }
-  g.hp--;if(melee){p.attackConfirmed=true;p.attackCooldown=0;p.comboWindow=28}
+  g.hp--;if(melee){confirmContact(p);p.comboWindow=28}
   if(g.hp<=0){finishGuard(s,g,dx,dy,hit,out);return}
   g.plateSpent=true;g.mode='recovery';g.timer=30;g.kickX=dx*.65;
   if(shell)applyGuardImpulse(s,g,dx*4.1,-1.7,{stun:27,openShield:true});
@@ -232,7 +236,7 @@ export function combatTakedownTarget(s:CombatState):CombatGuard|undefined{
  return closest;
 }
 function clearSwing(p:CombatPlayer){
- p.attackTicks=0;p.attackFrame=-1;p.attackPhase='idle';p.attackCooldown=0;p.attackBoost=0;p.attackParried=false;
+ p.attackTicks=0;p.attackFrame=-1;p.attackPhase='idle';p.attackCooldown=0;p.attackBoost=0;p.attackParried=false;p.attackConfirmed=false;
 }
 function startTakedown(s:CombatState,g:CombatGuard,out:CombatEvent[]){
  const p=s.player;clearSwing(p);p.takedownTicks=T.takedownFrames;p.takedownId=g.id;p.attackBuffer=0;p.dashTicks=0;
@@ -273,7 +277,7 @@ function actionFrame(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
   else {p.attackPhase=t<T.attackStartupFrames?'startup':t<T.attackStartupFrames+T.attackActiveFrames?'active':'recovery';p.attackTicks=15-t}
  }
  const recovered=p.attackPhase==='recovery',pressedOther=p.throwBuffer&&!!(p.weapon||s.env.held)||out.some(e=>e.type==='jump'||e.type==='wall-jump'||e.type==='dash');
- if(recovered&&(pressedOther||i.right||i.left))clearSwing(p);
+ if((recovered&&(pressedOther||i.right||i.left))||(p.attackConfirmed&&pressedOther))clearSwing(p);
  if(p.throwBuffer&&p.weapon){clearSwing(p);tossGun(s,p.throwX,p.throwY,out);p.throwBuffer=0;learn(s,'throw',out);return}
  if(p.weapon){
   const edge=p.attackBuffer>0,automatic=p.weapon.kind==='smg'&&!!i.attack;
@@ -285,6 +289,7 @@ function actionFrame(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
  }else if(p.attackBuffer>0&&(p.attackPhase==='idle'||recovered||p.attackConfirmed)){
   const t=combatTakedownTarget(s);if(t){startTakedown(s,t,out);return}
   p.combo=p.comboWindow>0?(p.combo+1)%3:0;p.comboWindow=22;p.attackConfirmed=false;p.attackParried=false;
+  ensureMotion(p).rebound=0;
   p.attackPhase='startup';p.attackFrame=0;p.attackTicks=15;p.attackCooldown=COMBAT_TUNING.missCooldown;p.attackTargets=[];p.attackBuffer=0;
   p.attackAimX=p.pendingAimX;p.attackAimY=p.pendingAimY;solveLunge(s);p.attackExplicit=p.pendingExplicit;p.attackFacing=face(Math.abs(p.attackX)>.08?p.attackX:0,p.facing);
   p.facing=p.attackFacing;p.attackOriginX=p.x;p.attackOriginY=p.y;
@@ -317,7 +322,7 @@ function swing(s:CombatState,out:CombatEvent[]){
  for(const d of s.drones){if(d.alert==='disabled'||p.attackTargets.includes(d.id))continue;
   const fromAbove=s.chip==='quiet'&&!p.attackExplicit&&Math.abs(p.strokeFromX-d.x)<16&&d.y>=p.attackOriginY-6&&d.y<=p.attackOriginY+18&&p.vy>=-1;
   if((inStroke(p,d.x,d.y,14,14)||fromAbove)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,d.x,d.y)){
-   p.attackTargets.push(d.id);disableDrone(s,d,s.chip==='force'?'blade':'emp',out);p.attackConfirmed=true;p.attackCooldown=0;impact(s,COMBAT_TUNING.hitFreeze);
+   p.attackTargets.push(d.id);disableDrone(s,d,s.chip==='force'?'blade':'emp',out);confirmContact(p);impact(s,COMBAT_TUNING.hitFreeze);
   }
  }
 }
@@ -519,7 +524,9 @@ function updateShots(s:CombatState,dt:number,out:CombatEvent[]){const p=s.player
      const g=s.guards.find(v=>v.id===b.owner),d=s.drones.find(v=>v.id===b.owner),tx=g?.x??d?.x,ty=g?g.y-17:d?.y;
      if(tx!==undefined&&ty!==undefined){const vx=tx-b.x,vy=ty-b.y,len=Math.hypot(vx,vy);if(len>.01&&(vx*ax+vy*ay)/len>.48){dx=vx/len;dy=vy/len}}
     }
-    b.vx=dx*5.15;b.vy=dy*5.15;b.reflected=true;b.ttl=140;p.attackCooldown=0;p.attackConfirmed=true;p.attackParried=true;
+    b.vx=dx*5.15;b.vy=dy*5.15;b.reflected=true;b.ttl=140;confirmContact(p);p.attackParried=true;
+    // A real return lets the player queue a fresh evasive slide during the freeze.
+    p.dashCooldown=0;
     out.push({...ev('parry',b.x,b.y,b.owner),dx,dy,facing:face(dx,p.facing)});learn(s,'parry',out);impact(s,COMBAT_TUNING.parryFreeze);alive.push(b);continue;
    }
   }

@@ -1,11 +1,11 @@
 /** Retinal exposures of actual cels, in world coordinates. A slide through a right-hand
  * turn therefore leaves the old facing and the old pose behind, even during a camera pan. */
 type Pen=CanvasRenderingContext2D;
-type Cel={paper:HTMLCanvasElement;pen:Pen;x:number;y:number;at:number};
+type Cel={paper:HTMLCanvasElement;pen:Pen;x:number;y:number;at:number;life:number;alpha:number};
 export type ActOneExposure={slots:Cel[];write:number;size:number;lastTick:number};
 export const createActOneExposure=():ActOneExposure=>({slots:[],write:0,size:0,lastTick:-100});
 export function resetActOneExposure(s:ActOneExposure){s.write=s.size=0;s.lastTick=-100}
-type GhostFrame={x:number;y:number;cameraX:number;tick:number;chrono:boolean;slide?:boolean;reducedMotion?:boolean;
+type GhostFrame={x:number;y:number;cameraX:number;tick:number;chrono:boolean;slide?:boolean;stroke?:'quiet'|'force';reducedMotion?:boolean;
   paint:(scratch:Pen,x:number,y:number)=>void};
 const N=6, W=88,H=72,AX=44,AY=54;
 const clamp=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
@@ -13,33 +13,40 @@ function alloc(c:Pen):Cel|null {
   const doc=c.canvas?.ownerDocument;if(!doc)return null;
   const paper=doc.createElement('canvas');paper.width=W;paper.height=H;
   const pen=paper.getContext('2d');if(!pen)return null;
-  pen.imageSmoothingEnabled=false;return {paper,pen,x:0,y:0,at:0};
+  pen.imageSmoothingEnabled=false;return {paper,pen,x:0,y:0,at:0,life:0,alpha:0};
 }
 export function paintActOneGhosts(c:Pen,s:ActOneExposure,f:GhostFrame):void{
-  if((!f.chrono&&!f.slide)||f.reducedMotion){if(s.size)resetActOneExposure(s);return}
+  if(f.reducedMotion){if(s.size)resetActOneExposure(s);return}
   if(!Number.isFinite(f.x+f.y+f.cameraX+f.tick))return;
   if(f.tick<s.lastTick)resetActOneExposure(s);
+  const recording=f.stroke||f.slide||f.chrono;
+  if(!recording&&(!s.size||f.tick-s.lastTick>=22)){if(s.size)resetActOneExposure(s);return}
   const x=Math.round(f.x),y=Math.round(f.y),cam=Math.round(f.cameraX),a=c.globalAlpha;
   const prev=s.size?s.slots[(s.write+N-1)%N]:null;
   // On stationary frames, no accumulation: six identical blue silhouettes would obscure the actor.
   const moved=!prev||Math.abs(prev.x-x)+Math.abs(prev.y-y)>1;
   c.save();c.imageSmoothingEnabled=false;
   try{
-    for(let back=Math.min(f.chrono?N:4,s.size);back>0;back--){
+    for(let back=s.size;back>0;back--){
       const p=s.slots[(s.write+N-back)%N],age=f.tick-p.at;
-      const life=f.chrono?22:12;if(age<1||age>=life||(p.x===x&&p.y===y))continue;
-      c.globalAlpha=a*(1-age/life)*(f.chrono?.58:.36);
+      if(age<1||age>=p.life||(p.x===x&&p.y===y))continue;
+      c.globalAlpha=a*(1-age/p.life)*p.alpha;
       c.drawImage(p.paper,p.x-cam-AX,p.y-AY);
     }
-    if(!moved||f.tick-s.lastTick<(f.chrono?3:2))return;
+    if(!recording||!moved||f.tick-s.lastTick<(f.stroke?1:f.chrono?3:2))return;
     const p=s.slots[s.write]??alloc(c);if(!p)return;
     const n=p.pen;n.save();
     try{
       n.clearRect(0,0,W,H);n.imageSmoothingEnabled=false;n.globalAlpha=1;
       n.globalCompositeOperation='source-over';f.paint(n,AX,AY);
-      n.globalCompositeOperation='source-in';n.fillStyle=(s.write%3===0?'#9465fa':'#30e5f1');n.fillRect(0,0,W,H);
+      n.globalCompositeOperation='source-in';
+      n.fillStyle=f.stroke==='force'?'#ff704d':f.stroke?'#57dfec':s.write%3===0?'#9465fa':'#30e5f1';
+      n.fillRect(0,0,W,H);
     }finally{n.restore()}
     p.x=x;p.y=y;p.at=f.tick;s.slots[s.write]=p;
+    // Sample each fast lunge cel. Let it dissolve in world space after a cancel.
+    p.life=f.stroke?7:f.chrono?22:10;
+    p.alpha=f.stroke?.39:f.chrono?.58:.36;
     s.write=(s.write+1)%N;s.size=Math.min(N,s.size+1);s.lastTick=f.tick;
   }finally{c.restore()}
 }

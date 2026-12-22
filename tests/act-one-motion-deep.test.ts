@@ -6,11 +6,11 @@ import {drawHeavyMarat} from '../src/heavy-marat.ts';
 import {DEEP_COMBAT_TUNING as T} from '../src/types/contracts.ts';
 
 const room=()=>{const s=createCombat('quiet');s.guards=[];s.env.doors=[];return s};
-test('heat has two start cels, distance-phased run, committed skid and immediate reversal/jump cancel',()=>{
+test('heat has four start cels, a full distance-phased sprint, committed skid and immediate reversal/jump cancel',()=>{
  const s=room(),p=s.player,states:string[]=[],frames=new Set<number>();
  for(let i=0;i<26;i++){stepCombat(s,{right:true});states.push(p.motion!.state);if(p.motion!.state==='RUN')frames.add(deepHeroPose(s).frame)}
  assert.deepEqual(states.slice(0,5),['RUN_START','RUN_START','RUN_START','RUN_START','RUN']);
- assert.equal(frames.size,8);
+ assert.equal(frames.size,16);
  const prev=p.x,brake=stepCombat(s,{left:true});assert.equal(p.motion!.state,'SKID');assert.ok(p.x>=prev);assert.ok(brake.some(e=>e.id==='skid'));
  for(let i=0;i<4;i++)stepCombat(s,{left:true});
  assert.ok(p.vx<0);stepCombat(s,{left:true,jump:true});

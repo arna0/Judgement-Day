@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createActOneExposure,paintActOneGhosts,paintActOneTracer,resetActOneExposure} from '../src/act-one-chrono-fx.ts';
 import {createActOneAftermath,stepActOneAftermath,actOneAftermathShake,paintActOneAftermath} from '../src/act-one-aftermath.ts';
 import {drawHeavyMarat,type HeavyPose} from '../src/heavy-marat.ts';
+import {createCombat,stepCombat} from '../src/act-one-combat.ts';
 
 class Pen{
  globalAlpha=1;globalCompositeOperation='source-over';imageSmoothingEnabled=false;fillStyle='';
@@ -16,6 +17,33 @@ class Pen{
  drawImage(_:unknown,...pos:number[]){this.copies.push(pos);}
  as(){return this as unknown as CanvasRenderingContext2D;}
 }
+test('the implant contour starts on contact, survives hit stop and disappears on cancel',()=>{
+ const s=createCombat('quiet'),p=s.player,fx=createActOneAftermath();
+ stepActOneAftermath(fx,{room:s.room,floor:p.y,clockMs:0});
+ s.guards[0].x=p.x+23;
+ const draw=(reducedMotion=false)=>{
+  const c=new Pen();
+  paintActOneAftermath(c.as(),fx,{pass:'front',cameraX:0,strike:{player:p,chip:s.chip},reducedMotion});
+  return c.blobs;
+ };
+ stepCombat(s,{attack:true});assert.equal(draw().length,0);
+ stepCombat(s);assert.ok(s.hitStopTicks>0);
+ const ink=draw();assert.ok(ink.length>draw(true).length&&draw(true).length>0);
+ while(s.hitStopTicks){stepCombat(s);assert.deepEqual(draw(),ink)}
+ stepCombat(s,{dash:true});assert.equal(draw().length,0);
+});
+test('a lunge leaves short world-anchored impressions, then fades after recovery',()=>{
+ const c=new Pen(),exp=createActOneExposure();
+ c.canvas.ownerDocument={createElement:()=>({getContext:()=>new Pen()})};
+ const show=(tick:number,x:number,stroke?:'force')=>{
+  c.copies=[];
+  paintActOneGhosts(c.as(),exp,{tick,x,y:150,cameraX:20,chrono:false,stroke,paint:()=>{}});
+  return c.copies.length;
+ };
+ assert.equal(show(1,60,'force'),0);assert.equal(show(2,80,'force'),1);
+ assert.equal(show(3,96,'force'),2);assert.equal(show(4,108),3);
+ assert.equal(show(10,108),0);
+});
 test('six actual timed cels survive a camera pan and turn, but not a retry or reduced-motion toggle',()=>{
  const c=new Pen(),exp=createActOneExposure();let allocations=0,poses=0;
  c.canvas.ownerDocument={createElement(){allocations++;const q=new Pen();return {getContext:()=>q}}};

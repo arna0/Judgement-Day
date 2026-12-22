@@ -1,4 +1,6 @@
 import type { ActOneAudio, ActOneFxCue } from './act-one-fx.ts';
+import type {CombatPlayer} from './act-one-combat.ts';
+import {DEEP_COMBAT_TUNING as T} from './types/contracts.ts';
 
 /** A presentation event describing pixels in the fictional world; this layer never edits the combat state. */
 export type ActOneEffectEvent = {
@@ -43,7 +45,8 @@ export type ActOneAftermathStep = {
 };
 export type ActOneAftermathPaint = {
   cameraX:number; clockMs?:number;
-  pass:'back'|'front'; reducedMotion?:boolean;deep?:boolean;
+  pass:'back'|'front'; reducedMotion?:boolean;
+  strike?:{player:Readonly<CombatPlayer>;chip:'quiet'|'force'};
   /** The optional painter uses the identical cel and foot origin as the visible hero. */
   hero?:{x:number;y:number;halfWidth?:number;height?:number;paint?:(scratch:Brush,footX:number,footY:number)=>void};
 };
@@ -150,6 +153,8 @@ function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean,chip:'quiet'
       else{impact(s,e,'emp');if(!reduce)dust(s,e,6,'ice',seed,2.8);}
       return;
     case 'panel': impact(s,e,'panel');if(!reduce)dust(s,e,5,'ice',seed,2.0);return;
+    case 'jump':
+      if(e.id==='rebound'&&!reduce)dust(s,e,7,chip==='quiet'?'ice':'brass',seed,3.6);return;
     case 'dash': case 'brake': case 'land':
       if(!reduce)dust(s,{...e,y:e.y-1},e.type==='land'?9:6,s.room===-1?'ice':'steam',seed,e.type==='land'?4.2:3.3);return;
     case 'steam':
@@ -307,32 +312,54 @@ function strikeCel(c:Brush,v:Impact,x:number,y:number,age:number,a:number,reduce
     path(ic[1],.73,l*.52,-1,l*.61,-7);path(ic[2],.91,l*.61,-7,l*.75,-8);
   }
 }
-/** An authored impact smear: one bright contour, a two-tone arc and then separated
- * chips. It is attached to the live hand, not the point where the lunge began. */
-function deepStrike(c:Brush,v:Impact,x:number,y:number,age:number,a:number,reduce:boolean){
- if(reduce){strikeCel(c,v,x,y,age,a,true);return}
- const k=Math.floor(age/(1000/60)+.00001),warm=v.kind==='slash',edge=warm?'#fa855a':'#66dbe5';
- if(k<0||k>6)return;
- const dx=v.dx,dy=v.dy,P=(u:number,n:number):[number,number]=>[x+dx*u-dy*n,y+dy*u+dx*n];
- if(k<=2){
-  const rad=40+(k===0?0:6),alpha=k===0?.84:1;
-  for(let j=0;j<42;j++){
-   const q=j/41,ang=-.97+q*1.83,rr=rad-8*(1-q),wide=.7+3.5*Math.sin(Math.PI*q);
-   const u=4+rr*Math.cos(ang),n=rr*Math.sin(ang)*.81;
-   const [X,Y]=P(u,n),[A,B]=P(u-wide,n);
-   stroke(c,k===0?'#fff8dd':edge,a*alpha,A,B,X-A,Y-B);
-   if(k>0&&q>.2){const [I,J]=P(u-1,n);stroke(c,'#fffbee',a*alpha,I,J,X-I,Y-J)}
+/** Draw the implant on the same simulation frame as the fist. Contact holds the
+ * contour still while sparks disperse on their own clock. Cancels cut it cleanly. */
+function paintStroke(c:Brush,p:Readonly<CombatPlayer>,force:boolean,camera:number,a:number,reduce:boolean){
+  if(p.weapon||p.attackParried||p.attackPhase==='idle'||p.takedownTicks)return;
+  const k=p.attackFrame-T.attackStartupFrames;
+  if(k<0||k>=T.attackActiveFrames+2)return;
+  const ink=force?warmSwipe:blueSwipe,dx=p.attackX,dy=p.attackY;
+  const x=p.x-camera,y=p.y-(p.combo===2?12:19),side=p.attackFacing*(p.combo===1?-1:1);
+  const line=(i:number,alpha:number,u:number,v:number,U:number,V:number)=>{
+    const b=side*v,d=side*(V-v);
+    stroke(c,ink[i],a*alpha,x+dx*u-dy*b,y+dy*u+dx*b,dx*(U-u)-dy*d,dy*(U-u)+dx*d);
+  };
+  if(reduce){if(p.attackPhase==='active')line(2,.75,10,0,20,0);return}
+  // Leave a fine filament along the distance actually covered, even when a
+  // wall shortened the lunge. Let the body break the line in the middle.
+  const travel=(p.x-p.attackOriginX)*dx+(p.y-p.attackOriginY)*dy;
+  if(travel>15){
+    const tail=Math.min(travel,48),fade=k<T.attackActiveFrames?1:.35;
+    line(1,.62*fade,-tail,-1,-9,-1);
+    line(3,.86*fade,-tail*.72,0,-7,0);
+    line(2,.57*fade,-tail+2,4,-tail*.65,4);
   }
- }else{
-  for(let j=0;j<7;j++){
-   const q=j/6,ang=-.69+1.47*q,rr=39+(k-3)*2.3+help(j,11)*7;
-   const [X,Y]=P(rr*Math.cos(ang),rr*Math.sin(ang)*.82);
-   const [A,B]=P((rr+2)*Math.cos(ang),(rr+2)*Math.sin(ang)*.82);
-   stroke(c,j%3?edge:'#f9e8c8',a*(7-k)/6,X,Y,A-X,B-Y);
+  const foot=p.combo===2;
+  if(k>=T.attackActiveFrames){
+    // The last few chips separate from the outer edge on the two settling cels.
+    const gap=k-T.attackActiveFrames;
+    for(let i=0;i<5;i++){
+      const u=18+gap*3-i*i*.45,v=(i-1)*(4+gap);
+      line(i%2?2:3,gap?.35:.7,u,v,u+2,v+1);
+    }
+    return;
   }
- }
+  // A hook sweeps down, an elbow cuts upward, a kick drives straight through.
+  const length=(foot?24:p.combo===1?17:21)+[0,4,1][k];
+  const end=foot?.74:[.14,.75,1.1][k],begin=foot?-.74:[-1.04,-.98,-.32][k];
+  for(let j=0;j<=38;j++){
+    const t=j/38,angle=begin+(end-begin)*t;
+    const u=length*Math.cos(angle)-5*(1-t),v=Math.sin(angle)*(foot?10:18);
+    const thickness=Math.sin(t*Math.PI)*(foot?5:3.6);
+    line(0,.7,u-thickness-2,v,u-1,v);
+    line(1,.94,u-thickness,v,u,v);
+    if(t>.14)line(2,1,u-thickness*.52,v,u,v);
+    if(t>.46)line(3,1,u,v,u+1,v);
+  }
+  if(foot)line(3,.9,8,0,length+5,0);
+  else line(2,.85,6,-8,15,-9);
 }
-function paintImpact(c:Brush,v:Impact,age:number,a:number,camera:number,reduce:boolean,hero?:ActOneAftermathPaint['hero'],deep=false){
+function paintImpact(c:Brush,v:Impact,age:number,a:number,camera:number,reduce:boolean,hero?:ActOneAftermathPaint['hero']){
   if(age<0)return;
   const x=v.x-camera,y=v.y,d=v.facing;
   if(x< -60||x>W+60)return;
@@ -358,7 +385,7 @@ function paintImpact(c:Brush,v:Impact,age:number,a:number,camera:number,reduce:b
       return;
     }
     case 'surge': case 'slash':
-      (deep?deepStrike:strikeCel)(c,v,hero?hero.x-camera:x,hero?hero.y-18:y-18,age,a,reduce);return;
+      strikeCel(c,v,hero?hero.x-camera:x,hero?hero.y-18:y-18,age,a,reduce);return;
     case 'cut': case 'breach': {
       const t=age/lengths[v.kind],f=(1-t)*a;
       if(t<.4)dot(c,v.kind==='cut'?'#ffe2ac':'#d6c2aa',f*.72,x-2,y-1,5,2);
@@ -423,7 +450,11 @@ export function paintActOneAftermath(c:Brush,s:ActOneAftermath,o:ActOneAftermath
     }else{
       if(lights.length&&o.hero)lightHero(c,o.hero,camera,lights,a);
       paintShocks(c,s,o,a);
-      for(const v of s.impacts)paintImpact(c,v,ageOf(s,v),a,camera,reduce,o.hero,!!o.deep);
+      if(o.strike)paintStroke(c,o.strike.player,o.strike.chip==='force',camera,a,reduce);
+      for(const v of s.impacts){
+        if(o.strike&&(v.kind==='slash'||v.kind==='surge'))continue;
+        paintImpact(c,v,ageOf(s,v),a,camera,reduce,o.hero);
+      }
       if(!reduce)for(const p of s.sparks){
         const x=p.x-camera,y=p.y,fade=frac(p.life/p.total);
         dot(c,color[p.tone],a*fade*(p.tone==='steam'?.43:.84),x,y,p.length,1);
@@ -472,6 +503,7 @@ export function playActOneAftermathAudio(audio:Pick<ActOneAudio,'play'>,events:r
       case 'prop-throw':cue='prop-spin';break;
       case 'prop-hit':cue='prop-clang';break;
       case 'prop-break':cue='prop-break';break;
+      case 'jump':if(e.id==='rebound')cue='boot-scrape';break;
       case 'wall-jump':cue='boot-scrape';break;
       case 'step': cue='foot-heat';break;
       case 'brake': case 'land': cue='land-heat';break;

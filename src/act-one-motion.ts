@@ -4,11 +4,12 @@ import {COMBAT_ROOMS,canGuardSee,isHiddenInCover,type CombatPlayer,type CombatRo
 import {isSteamObscured} from './act-one-env.ts';
 import {DEEP_COMBAT_TUNING as T,type PlayerMotionState,type CombatWeaponKind} from './types/contracts.ts';
 import type {HeavyPose,DeepPoseStyle} from './heavy-marat.ts';
+import {airFrame,creepFrame,runFrame,STEP_DISTANCE} from './act-one-poses.ts';
 
 export type ActOneMotion={
  state:PlayerMotionState;age:number;lower:PlayerMotionState;lowerAge:number;gait:number;
  lastDir:number;skid:number;skidFacing:Facing;landing:number;momentum:number;waveEligible:boolean;
- aimX:number;aimY:number;wallJump:number;rest:number;
+ aimX:number;aimY:number;wallJump:number;rest:number;rebound?:number;creep?:number;
 };
 const NEW=(p:CombatPlayer):ActOneMotion=>({state:p.grounded?'IDLE':'FALL',age:0,lower:p.grounded?'IDLE':'FALL',lowerAge:0,gait:0,
  lastDir:p.moveTicks&&p.vx?Math.sign(p.vx):0,skid:0,skidFacing:p.facing,landing:0,momentum:0,waveEligible:false,aimX:p.facing,aimY:0,wallJump:0,rest:0});
@@ -49,6 +50,8 @@ function record(m:ActOneMotion,lower:PlayerMotionState,display:PlayerMotionState
 export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionFrame:ActionFrame){
  const p=s.player,m=ensureMotion(p),r=COMBAT_ROOMS[s.room],dir=Number(!!i.right)-Number(!!i.left);
  const grounded=p.grounded,wall=p.wallSide,priorX=p.x;let launched=false,kicked=false;
+ const rebound=grounded?0:m.rebound??0;
+ m.rebound=Math.max(0,rebound-1);
  const explicit=Number.isFinite(i.aimX)&&Number.isFinite(i.aimY)&&Math.hypot(i.aimX!,i.aimY!)>.001;
  if(explicit){const n=Math.hypot(i.aimX!,i.aimY!);m.aimX=i.aimX!/n;m.aimY=i.aimY!/n}
  else if(!p.weapon){m.aimX=dir||p.facing;m.aimY=0}
@@ -79,12 +82,19 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
    p.jumpBuffer=0;p.coyote=0;p.wallSide=0;p.wallGrace=0;p.wallKick=8;p.vx=-wall*3.8;p.vy=-5.55;p.facing=face(-wall);p.dashTicks=0;
    m.momentum=0;m.waveEligible=false;m.wallJump=8;m.skid=0;m.landing=0;kicked=true;
    out.push({type:'wall-jump',x:p.x,y:p.y,dx:-wall*.707,dy:-.707,facing:p.facing});
+  }else if(rebound>0&&!p.dashTicks){
+   // Pressing jump in hit stop spends the contact on the first live frame.
+   p.jumpBuffer=0;p.coyote=0;p.wallKick=0;p.vy=-T.reboundSpeed;
+   p.vx=dir?dir*RUN*1.45:p.vx*.6;
+   m.momentum=0;m.waveEligible=false;m.wallJump=0;m.skid=0;m.landing=0;launched=true;
+   out.push({type:'jump',id:'rebound',x:p.x,y:p.y,dx:p.vx,dy:p.vy});
   }else if(grounded||p.coyote>0||p.dashTicks&&m.waveEligible){
    if(p.dashTicks){m.momentum=p.dashFacing*SLIDE;p.vx=m.momentum;p.dashTicks=0}
    p.jumpBuffer=0;p.grounded=false;p.coyote=0;p.vy=-5.45;m.waveEligible=false;m.skid=0;m.landing=0;launched=true;
    out.push({type:'jump',x:p.x,y:p.y,dx:p.vx});
   }
  }
+ if(launched||kicked||p.dashTicks)m.rebound=0;
  if(p.takedownTicks)p.vx=0;
  else if(p.dashTicks)p.vx=p.dashFacing*SLIDE;
  else if(m.momentum&&!p.grounded){
@@ -103,7 +113,7 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
  }else if(!p.wallGrace||p.grounded||p.wallKick)p.wallSide=0;
  vertical(p,r,p.vy+p.attackY*lunge);
  if(p.grounded&&!grounded){
-  m.landing=2;m.momentum=0;m.waveEligible=false;m.wallJump=0;out.push({type:'land',x:p.x,y:p.y});
+  m.landing=2;m.momentum=0;m.waveEligible=false;m.wallJump=0;m.rebound=0;out.push({type:'land',x:p.x,y:p.y});
   // Spend the edge on contact, not a tick later. Otherwise a press in the
   // seventh buffered frame could land successfully yet lose the jump.
   if(p.jumpBuffer>0&&!i.crouch&&!p.takedownTicks){
@@ -115,10 +125,6 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
  if(!p.grounded)p.crouched=false;
  p.coyote=p.grounded?T.coyoteFrames:launched||kicked||p.dropTicks||p.vy<0||p.attackY*lunge<0?0:grounded?T.coyoteFrames:Math.max(0,p.coyote-1);
  p.jumpBuffer=Math.max(0,p.jumpBuffer-1);p.dashBuffer=Math.max(0,p.dashBuffer-1);
- if(p.grounded&&dir&&!p.crouched&&!p.dashTicks&&!lunge){
-  const dist=Math.abs(p.x-priorX);p.stride+=dist;m.gait+=dist;
-  if(p.stride>=18){p.stride%=18;out.push({type:'step',x:p.x,y:p.y,dx:dir})}
- }
  let lower:PlayerMotionState;
  if(p.dashTicks)lower='SLIDE_DASH';
  else if(kicked||m.wallJump>0&&!p.grounded)lower='WALL_JUMP';
@@ -126,8 +132,16 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
  else if(!p.grounded)lower=side&&p.vy>=0?'WALL_SLIDE':p.vy<-.75?'ASCENT':p.vy>.75?'FALL':'APEX';
  else if(m.landing>0)lower='LAND';
  else if(m.skid>0)lower='SKID';
- else if(dir&&!p.crouched)lower=p.moveTicks<=T.runStartFrames?'RUN_START':'RUN';
+ else if(dir&&!p.crouched&&Math.abs(p.x-priorX)>.01)lower=p.moveTicks<=T.runStartFrames?'RUN_START':'RUN';
  else lower='IDLE';
+ m.creep=p.crouched&&!lunge?(m.creep??0)+Math.abs(p.x-priorX):0;
+ if(lower==='RUN'&&!lunge){
+  const start=m.lower!=='RUN',prior=m.gait;
+  m.gait=start?0:prior+Math.abs(p.x-priorX);
+  p.stride=m.gait%STEP_DISTANCE;
+  if(start||Math.floor(prior/STEP_DISTANCE)!==Math.floor(m.gait/STEP_DISTANCE))
+   out.push({type:'step',x:p.x,y:p.y,dx:dir});
+ }
  const display=p.takedownTicks?'TAKEDOWN':p.attackPhase==='startup'||p.attackPhase==='active'?'ATTACK':p.attackPhase==='recovery'?'RECOVERY':lower;
  // Activity should wake the idle fidget from frame zero, not from a timer that
  // continued while attacking or crouched.
@@ -143,21 +157,30 @@ export function deepHeroPose(s:CombatState):DeepHeroSample{
  const age=state==='TAKEDOWN'?Math.max(0,T.takedownFrames-p.takedownTicks):state===m.lower?m.lowerAge:m.age;
  let dir=p.facing,aimX=m.aimX,aimY=m.aimY;
  switch(state){
-  case 'IDLE':if(p.crouched){pose='anticipation';frame=1}else if(m.rest>=300&&(m.rest-300)%450<27)frame=3;break;
-  case 'RUN_START':pose='walk';style='start';frame=Math.min(1,Math.floor(age/2));break;
-  case 'RUN':pose='run';frame=Math.floor(m.gait/4.5)%8;break;
-  case 'SKID':pose='brake';frame=age<2?0:1;dir=m.skidFacing;break;
+  case 'IDLE':if(p.crouched){pose='anticipation';style='creep';frame=creepFrame(m.creep??0)}else if(m.rest>=300&&(m.rest-300)%450<27)frame=3;break;
+  case 'RUN_START':pose='walk';style='start';frame=Math.min(3,age);break;
+  case 'RUN':pose='run';frame=runFrame(m.gait);break;
+  case 'SKID':pose='brake';frame=age===0?0:age<3?1:2;dir=m.skidFacing;break;
   case 'ANTICIPATION':pose='anticipation';frame=1;break;
-  case 'ASCENT':pose='rise';frame=Number(age>3);break;
-  case 'APEX':pose='apex';frame=Number(age>2);break;
-  case 'FALL':pose='fall';frame=Number(age>3);break;
+  case 'ASCENT':case 'APEX':case 'FALL':({pose,frame}=airFrame(p.vy));break;
   case 'LAND':pose='land';frame=Number(age>0);break;
-  case 'WALL_SLIDE':pose='fall';style='wall-slide';dir=p.wallSide||dir;frame=(age>>3)&1;break;
-  case 'WALL_JUMP':pose='rise';style='wall-jump';frame=Number(age>2);break;
-  case 'SLIDE_DASH':pose='dash';frame=Number(age>2);dir=p.dashFacing;break;
+  case 'WALL_SLIDE':pose='fall';style='wall-slide';dir=p.wallSide||dir;frame=[0,1,2,1][Math.floor(age/5)%4];break;
+  case 'WALL_JUMP':pose='rise';style='wall-jump';frame=Math.min(3,age>>1);break;
+  case 'SLIDE_DASH':pose='dash';frame=age<2?0:age<4?1:age<T.slideFrames-3?2:3;dir=p.dashFacing;break;
   case 'ATTACK':pose=p.attackPhase==='startup'?'windup':'strike';frame=Math.min(2,Math.max(0,p.attackFrame-1));style='cqc';dir=p.attackFacing;aimX=p.attackX;aimY=p.attackY;break;
   case 'RECOVERY':pose='recover';frame=Number(age>1);style='cqc';dir=p.attackFacing;aimX=p.attackX;aimY=p.attackY;break;
   case 'TAKEDOWN':pose=age<3?'windup':age<9?'strike':'recover';frame=age<5?0:1;style='takedown';break;
+ }
+ // Keep the launch low until the lead knee clears the slide. A reversal
+ // cancels momentum and immediately rejoins the ordinary jump cycle.
+ if(m.momentum&&(state==='ANTICIPATION'||state==='ASCENT'||state==='APEX'||state==='FALL')){
+  style='slide-jump';dir=face(m.momentum);
+  frame=state==='ANTICIPATION'?0:state==='ASCENT'?(age<4?1:2):state==='APEX'?3:age<6?4:5;
+ }
+ if(style==='cqc'&&p.attackParried){
+  style='parry';pose='strike';frame=state==='RECOVERY'?2:p.attackFrame<2?0:1;
+  // Reflections follow raw aim, even if a nearby target attracted the lunge.
+  if(p.attackConfirmed){aimX=p.attackAimX;aimY=p.attackAimY;if(Math.abs(aimX)>.08)dir=face(aimX)}
  }
  return {deep:true,pose,style,frame,age,facing:dir,armed:false,weapon:p.weapon?.kind??null,aimX,aimY,airborne:!p.grounded,combo:p.combo??0,recoil:p.weapon?.cooldown??0};
 }

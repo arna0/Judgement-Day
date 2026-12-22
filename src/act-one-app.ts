@@ -7,6 +7,7 @@ import {createCombat,rehydrateCombat,stepCombat,advanceCombatRoom,retryCombat,co
 import {pointOnFrame,aimAtPoint,keyboardDirection,type AimPoint} from './act-one-aim.ts';
 import {environmentPrompt} from './act-one-env.ts';
 import {deepHeroPose} from './act-one-motion.ts';
+import {airFrame,creepFrame,runFrame,STEP_DISTANCE} from './act-one-poses.ts';
 import {DEEP_COMBAT_TUNING as DEEP} from './types/contracts.ts';
 import {createCombatView,stepCombatView,finishCombatFrame,viewPoint,worldPoint,combatIsBusy,nearKeyGlyph,paintKeyGlyph,paintEmptyStamp,paintLooseWeapon,type KeyTarget} from './act-one-combat-view.ts';
 import {paintCombatEnvironment,paintCombatEnvironmentFront} from './act-one-env-art.ts';
@@ -92,7 +93,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  let lastShot='wide_room';
  const exposure=createActOneExposure(),view=createCombatView();let lastGlyph:KeyTarget|null=null;
  let chronoAt=-10000,chronoX=0,chronoY=0;
- const sound=new ActOneAudio(),aftermath=createActOneAftermath();let lastChrono=false,chronoBlend=0,lastStepBook=0,lastAmbience='',lastAmbienceTick=-10,idleSince=0,waterAt=-500,streetDir=0;
+ const sound=new ActOneAudio(),aftermath=createActOneAftermath();let lastChrono=false,chronoBlend=0,lastAmbience='',lastAmbienceTick=-10,idleSince=0,waterAt=-500,streetDir=0;
+ let streetGait=0,streetCreep=0,streetBrake=-100,streetLand=-100,streetRunning=false;
  
  const sources=new Map<string|number,Job>(),queued=new Set<Job>();
  // Held aliases remain independent (e.g. D + Right or touch + keyboard).
@@ -276,6 +278,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
      const title=document.createElement('summary');title.textContent='Памятка: узел «Тепло»';guide.append(title);
      ptext(guide,'ЛКМ — выпад к курсору. J — по направлению WASD или стрелок. Попал или отбил импульс — следующий удар готов сразу.');
      ptext(guide,'Shift / ПКМ — удерживай для Хроно ×¼. Q — подкат. На стене нажми прыжок повторно, чтобы оттолкнуться.');
+     ptext(guide,'Попал в воздухе или отбил импульс в прыжке? Нажми прыжок ещё раз в момент удара, чтобы оттолкнуться. После отражения сразу доступен новый подкат.');
      ptext(guide,'E — открыть дверь или поднять предмет. F — бросить. Дверь можно выбить ударом или подкатом, а поворотный вентиль открывается ударом.');
      p.append(guide);
     }
@@ -399,17 +402,32 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  function streetStep(i:Partial<CombatInput>){
   if(i.interact&&queued.has('interact')){streetHot()?.go();if(chapter!=='street')return}
   const dir=Number(!!i.right)-Number(!!i.left),wasGrounded=ground;
-  if(streetDir!==0&&streetDir!==dir&&ground){waterAt=tick;sound.play('splash')}streetDir=dir;
+  if(streetDir!==dir){
+   if(streetRunning&&ground){waterAt=tick;sound.play('splash');if(!dir)streetBrake=tick}
+   streetDir=dir;moveTicks=0;streetRunning=false;
+  }
   if(queued.has('dash')&&!streetDashLock&&ground){streetDash=9;streetDashLock=29;waterAt=tick;sound.play('dash')}
   if(streetDashLock>0)streetDashLock--;
-  if(dir){facing=dir>0?1:-1;moveTicks++;if(ground&&tick-lastStepBook>14){sound.play('foot-asphalt');lastStepBook=tick}}else moveTicks=0;
-  x=clamp(x+(streetDash>0?facing*4.2:dir*(i.crouch?.8:moveTicks<21?1.36:2.12)),13,ACT1_STREET.width-13);
+  if(dir){facing=dir>0?1:-1;moveTicks++}else moveTicks=0;
+  const priorX=x,sliding=streetDash>0;
+  x=clamp(x+(sliding?facing*4.2:dir*(i.crouch?.8:moveTicks<=4?1.36:2.12)),13,ACT1_STREET.width-13);
+  if(x===priorX)moveTicks=0;
   if(streetDash>0)streetDash--;
   coyote=ground?5:Math.max(0,coyote-1);
   streetBuffer=i.jump&&!jumpWas?6:Math.max(0,streetBuffer-1);jumpWas=!!i.jump;
   if(coyote&&streetBuffer){vy=-5.6;ground=false;coyote=streetBuffer=0;}
   vy=Math.min(5,vy+.27);y+=vy;
-  if(y>=ACT1_STREET.floor){y=ACT1_STREET.floor;vy=0;ground=true;if(!wasGrounded){waterAt=tick;sound.play('splash')}}
+  if(y>=ACT1_STREET.floor){y=ACT1_STREET.floor;vy=0;ground=true;if(!wasGrounded){streetLand=waterAt=tick;sound.play('splash')}}
+  const running=ground&&!sliding&&!i.crouch&&moveTicks>4&&tick-streetLand>=3;
+  streetCreep=ground&&!sliding&&i.crouch?streetCreep+Math.abs(x-priorX):0;
+  if(running){
+   const before=streetGait;
+   streetGait=streetRunning?before+Math.abs(x-priorX):0;
+   if(!streetRunning||Math.floor(before/STEP_DISTANCE)!==Math.floor(streetGait/STEP_DISTANCE)){
+    sound.play('foot-asphalt');waterAt=tick;
+   }
+  }
+  streetRunning=running;
  }
  function heatStep(i:Partial<CombatInput>){
   if(!combat)return;
@@ -487,11 +505,23 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   else if(motion>0){pose='walk';frame=Math.floor(motion/4)%6}
   else if(!reduced&&(chapter==='door'&&age>58&&age<111||tick-idleSince>=300&&(tick-idleSince-300)%450<37))frame=3;
   const armAim=armed&&attack>0&&combat?{aimX:combat.player.attackX,aimY:combat.player.attackY}:{};
-  const params={pose,frame,age:tick,facing:dir,chip,armed,reduce:reduced,airborne:!isGround,...armAim,...(chapter==='heat'&&combat?deepHeroPose(combat):{})};
+  const street=chapter==='street';
+  let style:'base'|'start'|'creep'='base';
+  if(street){
+   if(!isGround)({pose,frame}=airFrame(airY));
+   else if(dash>0){pose='dash';frame=dash>6?0:dash>4?1:dash>1?2:3}
+   else if(tick-streetLand<3){pose='land';frame=Number(tick>streetLand)}
+   else if(crouch){pose='anticipation';style='creep';frame=creepFrame(streetCreep)}
+   else if(motion>4){pose='run';frame=runFrame(streetGait)}
+   else if(motion>0){pose='walk';style='start';frame=motion-1}
+   else if(tick-streetBrake<5){pose='brake';frame=Math.min(2,(tick-streetBrake)>>1)}
+  }
+  const params:Parameters<typeof drawHeavyMarat>[3]={pose,frame,age:tick,facing:dir,chip,armed,reduce:reduced,airborne:!isGround,deep:street,style,...armAim,...(chapter==='heat'&&combat?deepHeroPose(combat):{})};
   if(chapter==='street'||chapter==='escape'||(chapter==='talk'&&!combat))reflect(footX,footY,params);
   if(chapter==='heat'&&combat){
    const p=combat.player;
-   paintActOneGhosts(c,exposure,{x:p.x,y:p.y,cameraX:view.camera,tick,chrono:combat.chronoActive,slide:p.dashTicks>0,reducedMotion:reduced,
+   const stroke=!p.attackParried&&(p.attackPhase==='startup'||p.attackPhase==='active');
+   paintActOneGhosts(c,exposure,{x:p.x,y:p.y,cameraX:view.camera,tick,chrono:combat.chronoActive,slide:p.dashTicks>0,stroke:stroke?combat.chip:undefined,reducedMotion:reduced,
     paint:(scratch,px,py)=>drawHeavyMarat(scratch,px,py,params)});
   }
   drawHeavyMarat(c,footX,footY,params);
@@ -603,7 +633,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
    paintCombatEnvironmentFront(c,combat,camera,reduced);
-   paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,deep:playing,pass:'front',
+   paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,strike:{player:p,chip:combat.chip},pass:'front',
     hero:{x:p.x,y:p.y,paint:(scratch,fx,fy)=>drawHeavyMarat(scratch,fx,fy,livePose)}});
    c.restore();
 

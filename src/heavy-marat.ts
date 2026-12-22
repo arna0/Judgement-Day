@@ -1,11 +1,9 @@
 // Original, integer-pixel hero atlas. Every frame uses the same foot origin.
 import type {CombatWeaponKind} from './types/contracts.ts';
-export type DeepPoseStyle='base'|'start'|'wall-slide'|'wall-jump'|'cqc'|'takedown';
+import {airCels,runCels,creepCels,startCels,k,l,type Rig,type P,type Limb} from './act-one-poses.ts';
+export type DeepPoseStyle='base'|'start'|'creep'|'wall-slide'|'wall-jump'|'slide-jump'|'cqc'|'parry'|'takedown';
 export type HeavyPose='idle'|'walk'|'run'|'brake'|'anticipation'|'rise'|'apex'|'fall'|'land'|'dash'|'windup'|'strike'|'recover';
 type Args={pose:HeavyPose;frame:number;age:number;facing:number;chip:string;armed:boolean;reduce:boolean;aimX?:number;aimY?:number;airborne?:boolean;deep?:boolean;style?:DeepPoseStyle;weapon?:CombatWeaponKind|null;combo?:number;recoil?:number};
-type P=readonly [number,number];
-type Limb=readonly [P,P];
-type Rig={hip:P;shoulder:P;legs:readonly [Limb,Limb];arms:readonly [Limb,Limb];arc?:P};
 type Span={x:number;y:number;w:number;c:string};
 type Contact='heel'|'flat'|'toe';
 
@@ -15,9 +13,6 @@ const ALLOY='#7f8788', ALLOY_RIM='#a2a7a3', JOINT='#30363c', WIRE='#865153';
 const NATURAL='#aa7e68', NATURAL_DARK='#865b52', NATURAL_LIT='#c39778';
 const FACE='#bf8d75', LIT='#deb097', JAW='#805e5b', EYE='#83c8c4';
 const COLD='#88dbe5', LIGHT='#d4f8ed';
-const l=(x:number,y:number,a:number,b:number):Limb=>[[x,y],[a,b]];
-const k=(hip:P,shoulder:P,legs:Rig['legs'],arms:Rig['arms'],arc?:P):Rig=>
-  ({hip,shoulder,legs,arms,arc});
 
 const poses:Record<HeavyPose,Rig[]>={
   idle:[
@@ -247,7 +242,11 @@ function field(p:Raster,base:P,tip:P,hot:boolean,force:boolean) {
   p.line(base,[u-dx/d,v-dy/d],hot?.86:.49,force?(hot?'#ffd5a1':'#c58a66'):(hot?LIGHT:'#aad7d5'));
   if(hot)p.p(Math.round(m[0]+nx*3),Math.round(m[1]+ny*3),force?'#f98d57':COLD);
 }
-function stepContacts(pose:HeavyPose,index:number):readonly [Contact,Contact] {
+function stepContacts(pose:HeavyPose,index:number,sprinting=false):readonly [Contact,Contact] {
+  if(sprinting){
+    const phase=index%8,plant=phase===0?'heel':phase>=5?'toe':'flat';
+    return index<8?['flat',plant]:[plant,'flat'];
+  }
   if(pose==='walk'||pose==='run'){
     const half=pose==='walk'?3:4,phase=index%half;
     const plant:Contact=phase===0?'heel':phase===half-1?'toe':'flat';
@@ -255,7 +254,15 @@ function stepContacts(pose:HeavyPose,index:number):readonly [Contact,Contact] {
   }
   return ['flat',(pose==='brake'||pose==='land')&&index===0?'heel':'flat'];
 }
-function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolean,left:boolean,direction:number,airReach:boolean):Span[] {
+// A loose corner of the field vest lifts a beat after each heel strike.
+function vestHem(p:Raster,[hx,hy]:P,index:number){
+ const lift=[1,2,3,3,2,1,0,0][index%8];
+ p.poly(INK,[[hx,hy-5],[hx-6,hy-3],[hx-12,hy-2-lift],[hx-10,hy+2-lift],[hx,hy+2]]);
+ p.poly(VEST,[[hx,hy-4],[hx-5,hy-2],[hx-10,hy-1-lift],[hx-9,hy-lift],[hx,hy+1]]);
+ p.line([hx-9,hy-lift],[hx-5,hy],.5,CLOTH_RIM);
+ p.p(hx-8,hy-1-lift,BRASS);
+}
+function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolean,left:boolean,direction:number,airReach:boolean,leadArm:boolean):Span[] {
   const p=new Raster(airReach?36:0),r=compact(source),[sx,sy]=r.shoulder,[hx,hy]=r.hip;
   const hot=pose==='strike'||pose==='windup',activated=armed&&r.arc!==undefined;
   let rightArm:Limb=armed&&!activated?l(sx+1,sy+6,sx+4,sy+1):r.arms[1];
@@ -270,15 +277,19 @@ function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolea
   const farSkin=([x,y]:P):P=>[Math.max(sx+3,Math.min(sx+8,x+6)),y];
   const leftArm:Limb=[shift(r.arms[0][0]),shift(r.arms[0][1])];
   const bare:Limb=left&&!armed?[farSkin(rightArm[0]),farSkin(rightArm[1])]:rightArm;
-  const [leftSole,rightSole]=stepContacts(pose,index);
+  const [leftSole,rightSole]=stepContacts(pose,index,leadArm&&pose==='run');
+  const swap=left&&!leadArm;
   if(armed&&!activated)field(p,rightArm[1],[sx-11,sy-6],false,force);
   // Use anatomical slots. Turning changes which shoulder is in front, rather
   // than changing which arm is metal or which hand owns the energy anchor.
-  leg(p,[hx+2,hy-1],r.legs[left?1:0],false,left?rightSole:leftSole);
-  arm(p,[sx+4,sy+1],left?bare:leftArm,false,!left);
-  leg(p,[hx-2,hy-1],r.legs[left?0:1],true,left?leftSole:rightSole);
+  leg(p,[hx+2,hy-1],r.legs[swap?1:0],false,swap?rightSole:leftSole);
+  // During a slide, the forward hand stays clear of the floor and the rear
+  // hand braces the body on either facing. Keep the metal on its own side.
+  arm(p,[sx+4,sy+1],leadArm?r.arms[0]:left?bare:leftArm,false,!left);
+  leg(p,[hx-2,hy-1],r.legs[swap?0:1],true,swap?leftSole:rightSole);
+  if(leadArm&&pose==='run')vestHem(p,r.hip,index);
   torso(p,r);
-  arm(p,[sx-5,sy+1],left?leftArm:bare,true,left);
+  arm(p,[sx-5,sy+1],leadArm?r.arms[1]:left?leftArm:bare,true,left);
   p.p(hx+1,hy,BRASS);
   face(p,sx+(pose==='idle'?-1:1),sy);
   if(activated){
@@ -290,27 +301,29 @@ function craft(source:Rig,pose:HeavyPose,index:number,armed:boolean,force:boolea
   }
   return p.spans();
 }
-// Heat-only acting, using the identical compact skeleton, skin, face, boots and inks.
-// Upper-body pitch is produced about the belt; the belt never backs away from the feet.
-const startCels=[
- k([0,-17],[2,-32],[l(-4,-9,-6,-2),l(5,-8,7,-2)],[l(2,-24,6,-21),l(-3,-23,-3,-18)]),
- k([0,-18],[5,-32],[l(-7,-10,-8,-3),l(7,-9,8,-2)],[l(4,-24,9,-22),l(0,-25,-2,-21)]),
-];
-const runCels:Rig[]=poses.run.map(r=>{
- const sx=r.hip[0]+9,dx=sx-r.shoulder[0];const shifted=([e,w]:Limb):Limb=>[[e[0]+dx,e[1]],[w[0]+dx,w[1]]];
- return {...r,shoulder:[sx,r.shoulder[1]],arms:[shifted(r.arms[0]),shifted(r.arms[1])]};
-});
 const slideCels=[
- k([-5,-10],[12,-17],[l(-11,-6,-16,-2),l(6,-7,14,-2)],[l(7,-10,4,-8),l(13,-12,17,-12)]),
- k([-5,-9],[12,-15],[l(-12,-5,-17,-2),l(6,-6,15,-2)],[l(7,-9,4,-7),l(14,-11,18,-10)]),
+ // Fold, drive the heel forward, ride low, then draw the foot back to stand.
+ k([-3,-13],[8,-23],[l(-9,-6,-13,-2),l(6,-12,10,-2)],[l(16,-17,18,-20),l(-5,-17,-10,-12)]),
+ k([-5,-9],[8,-17],[l(-11,-4,-16,-2),l(5,-10,14,-2)],[l(16,-12,21,-13),l(-4,-11,-9,-4)]),
+ k([-5,-7],[9,-13],[l(-12,-4,-17,-2),l(6,-8,15,-2)],[l(17,-10,22,-12),l(-4,-9,-10,-3)]),
+ k([-3,-10],[8,-21],[l(-9,-4,-12,-2),l(6,-11,9,-2)],[l(15,-14,18,-18),l(-1,-13,3,-5)]),
 ];
-const wallSlideCels=[
- k([0,-18],[1,-32],[l(1,-11,-4,-3),l(6,-11,7,-5)],[l(7,-27,7,-33),l(-2,-22,3,-18)]),
- k([0,-17],[1,-32],[l(0,-10,-5,-2),l(6,-11,7,-5)],[l(7,-26,7,-32),l(-2,-22,3,-18)]),
+const slideJumpCels=[
+ k([-3,-12],[9,-21],[l(-10,-6,-15,-3),l(7,-13,8,-6)],[l(16,-17,19,-21),l(-5,-16,-10,-11)]),
+ k([-2,-16],[10,-26],[l(-11,-10,-17,-5),l(8,-19,3,-11)],[l(15,-21,22,-26),l(-4,-20,-12,-18)]),
+ k([-1,-19],[10,-30],[l(-10,-14,-18,-11),l(9,-21,6,-13)],[l(17,-25,23,-31),l(-6,-23,-12,-22)]),
+ k([-1,-19],[9,-31],[l(-9,-12,-17,-12),l(9,-19,11,-11)],[l(17,-24,21,-27),l(-6,-23,-12,-20)]),
+ k([-1,-18],[6,-31],[l(-7,-10,-15,-10),l(8,-15,13,-7)],[l(15,-24,18,-25),l(-8,-24,-12,-19)]),
+ k([-1,-18],[4,-32],[l(-6,-9,-13,-6),l(7,-11,11,-2)],[l(13,-24,15,-18),l(-9,-25,-13,-18)]),
 ];
-const wallJumpCels=[
- k([-1,-19],[6,-33],[l(-8,-13,-10,-7),l(8,-12,8,-6)],[l(1,-25,-4,-24),l(10,-30,12,-32)]),
- k([0,-19],[5,-33],[l(-8,-11,-8,-3),l(8,-15,6,-9)],[l(0,-26,-4,-25),l(9,-27,12,-29)]),
+const brakeCels=[
+ k([-1,-16],[1,-30],[l(-5,-7,-11,-2),l(7,-10,14,-2)],[l(10,-21,15,-23),l(-11,-23,-13,-16)]),
+ k([-3,-13],[-7,-27],[l(-7,-6,-10,-2),l(6,-9,13,-2)],[l(5,-19,12,-21),l(-14,-18,-8,-14)]),
+ k([-1,-16],[-3,-31],[l(-5,-8,-8,-2),l(6,-9,10,-2)],[l(6,-22,10,-23),l(-9,-23,-5,-17)]),
+];
+const landCels=[
+ k([-3,-11],[7,-22],[l(-7,-4,-12,-2),l(6,-11,8,-2)],[l(16,-15,19,-10),l(-2,-12,2,-4)]),
+ k([-2,-15],[5,-28],[l(-7,-7,-10,-2),l(6,-10,8,-2)],[l(12,-20,16,-18),l(-6,-20,-4,-12)]),
 ];
 const grappleCels=[
  k([-1,-16],[4,-29],[l(-7,-7,-8,-2),l(7,-8,8,-2)],[l(8,-21,11,-24),l(3,-21,9,-20)]),
@@ -319,11 +332,16 @@ const grappleCels=[
 function series(a:Args){
  if(!a.deep)return poses[a.pose];
  if(a.style==='start')return startCels;
- if(a.style==='wall-slide')return wallSlideCels;
- if(a.style==='wall-jump')return wallJumpCels;
+ if(a.style==='creep')return creepCels;
+ if(a.style==='wall-slide')return airCels.wallSlide;
+ if(a.style==='wall-jump')return airCels.wallJump;
+ if(a.style==='slide-jump')return slideJumpCels;
  if(a.style==='takedown')return grappleCels;
+ if(a.pose==='rise'||a.pose==='fall'||a.pose==='apex')return airCels[a.pose];
  if(a.pose==='run')return runCels;
  if(a.pose==='dash')return slideCels;
+ if(a.pose==='brake')return brakeCels;
+ if(a.pose==='land')return landCels;
  return poses[a.pose];
 }
 // The three pickup silhouettes are fictional icons made in the game's existing palette.
@@ -340,9 +358,10 @@ function carriedCell(source:Rig,pose:HeavyPose,index:number,left:boolean,kind:Co
  // Lower body is in locomotion space. Independently mirror the upper-body pass about
  // the shoulder for backward aim, keeping both hip sockets and the neck connected.
  const flip=bin>4&&bin<12,bodyLeft=flip?!left:left,rad=bin*Math.PI/8,cs=Math.abs(Math.cos(rad)),sn=Math.sin(rad);
- const [a,b]=stepContacts(pose,index);
- leg(p,[hx+2,hy-1],r.legs[left?1:0],false,left?b:a);
- leg(p,[hx-2,hy-1],r.legs[left?0:1],true,left?a:b);
+ const [a,b]=stepContacts(pose,index,pose==='run');
+ leg(p,[hx+2,hy-1],r.legs[0],false,a);
+ leg(p,[hx-2,hy-1],r.legs[1],true,b);
+ if(pose==='run')vestHem(p,r.hip,index);
  const q:Rig=flip?{...r,hip:[2*sx-hx,hy]}:r;if(flip)p.mirrorAround=sx;
  const d=(kind==='pistol'?9:10)-recoil,wrist:P=[Math.round(sx+cs*d),Math.round(sy+3+sn*d)];
  const support:P=kind==='pistol'?[wrist[0]-1,wrist[1]+1]:[Math.round(wrist[0]+cs*3),Math.round(wrist[1]+sn*3+1)];
@@ -353,26 +372,49 @@ function carriedCell(source:Rig,pose:HeavyPose,index:number,left:boolean,kind:Co
  propPixel(p,wrist,cs,sn,kind);p.p(q.hip[0]+1,hy,BRASS);
  p.mirrorAround=null;return p.spans();
 }
-function comboCell(source:Rig,pose:HeavyPose,index:number,left:boolean,combo:number,bin:number):Span[]{
- const p=new Raster(22),r=compact(source),[sx,sy]=r.shoulder,[hx,hy]=r.hip;
+function comboCell(source:Rig,pose:HeavyPose,index:number,left:boolean,combo:number,bin:number,air:boolean,parry:boolean):Span[]{
  const angle=bin*Math.PI/8,x=Math.cos(angle),y=Math.sin(angle),active=pose==='strike',pre=pose==='windup',beat=index%3;
+ const p=new Raster(air?22:0),r=compact(source);
+ // Strike cels use native pixels here. Pull the boots off the floor on a
+ // horizontal air lunge too, then unfold the knee as the arms recover.
+ if(parry){
+  r.hip=[-2,-12];r.shoulder=[[-2,1,0][beat],[-23,-24,-25][beat]];
+  r.legs=[l(-7,-6,-10,-2),l(5,-8,9,-2)];
+ }else if(active){
+  r.shoulder=[[4,9,7][beat],[-22,-23,-21][beat]];
+  r.legs=[l(-8,-7,-13,-2),l(6,-9,10,-2)];
+ }
+ if(air){
+  r.legs=parry||pre?[l(-8,-8,-11,-5),l(5,-13,2,-6)]:
+   active?[l(-10,-9,-16,-7),l(6,-13,0,-8)]:
+   index===0?[l(-8,-9,-15,-7),l(6,-12,4,-5)]:[l(-6,-8,-11,-5),l(5,-10,7,-4)];
+ }
+ const [sx,sy]=r.shoulder,[hx,hy]=r.hip;
  const at=(origin:P,d:number,n:number):P=>[Math.round(origin[0]+d*x-n*y),Math.round(origin[1]+d*y+n*x)];
- const shoulder:P=[sx+(left?-5:4),sy+1],reach=pre?3:active?[10,15,13][beat]:7;
+ const shoulder:P=[sx+(left?-2:3),sy+1],reach=pre?3:active?[10,15,13][beat]:index===0?10:5;
  let metal:Limb,natural:Limb,farLeg:Limb=r.legs[0],nearLeg:Limb=r.legs[1];const naturalS:P=[sx+(left?4:-5),sy+1];
- if(combo===0){
-  metal=[at(shoulder,reach*.52,active?-3:2),at(shoulder,reach,active?-1:2)];
-  natural=[at(naturalS,-2,6),at(naturalS,3,5)];
+ if(parry){
+  // Turn the plated forearm broadside and let the free arm brace it.
+  const d=[10,13,8][beat]+(y<-.7?4:0),pivot:P=[sx+1,sy+1];
+  metal=[at(pivot,d-2,4),at(pivot,d,-5)];
+  natural=[at(naturalS,1,7),at(pivot,d-4,2)];
+ }else if(combo===0){
+  metal=[at(shoulder,reach*.52,active?-3:2),at(shoulder,reach,active?[-4,0,4][beat]:2)];
+  natural=[at(naturalS,-3,5),at(naturalS,active?-8:3,7)];
  }else if(combo===1){
-  metal=[at(shoulder,reach+1,1),at(shoulder,Math.max(3,reach-5),-2)];
+  metal=[at(shoulder,reach*.7,1),at(shoulder,Math.max(1,reach*.7-5),-3)];
   natural=[at(naturalS,-3,4),at(naturalS,-1,8)];
  }else{
   metal=[at(shoulder,4,3),at(shoulder,3,-1)];natural=[at(naturalS,-3,4),at(naturalS,-1,7)];
-  if(active){const slot:P=[hx,hy];nearLeg=[at(slot,reach*.6,-3),at(slot,reach+6,0)];}
+  if(active){
+   const slot:P=[hx,hy],length=air||y<=0?reach+4:Math.min(reach+4,(-hy-2)/y);
+   nearLeg=[at(slot,length*.55,-3),at(slot,length,0)];
+  }else if(pre||index===0)nearLeg=l(6,-13,2,-6);
  }
  leg(p,[hx+2,hy-1],farLeg,false,'flat');
- arm(p,[sx+4,sy+1],left?natural:metal,false,!left);
+ arm(p,left?naturalS:shoulder,left?natural:metal,false,!left);
  leg(p,[hx-2,hy-1],nearLeg,true,'flat');torso(p,r);face(p,sx+1,sy);
- arm(p,[sx-5,sy+1],left?metal:natural,true,left);
+ arm(p,left?shoulder:naturalS,left?metal:natural,true,left);
  p.p(hx+1,hy,BRASS);return p.spans();
 }
 const bank=new Map<string,Span[]>();
@@ -380,23 +422,25 @@ export function drawHeavyMarat(c:CanvasRenderingContext2D,x:number,y:number,a:Ar
   if(!Number.isFinite(x)||!Number.isFinite(y))return;
   const frames=series(a),frame=Number.isFinite(a.frame)?Math.floor(a.frame):0;
   const repeat=a.pose==='walk'||a.pose==='run';
-  const held=a.pose==='strike'?1:repeat?1:0;
+  const held=a.deep&&a.pose==='dash'?2:a.deep&&a.style==='slide-jump'?3:a.pose==='strike'||repeat?1:0;
  const rest=Math.max(0,Number.isFinite(a.age)?Math.floor(a.age):0)%152;
  const restCel=rest>=110&&rest<132?2:rest>=77&&rest<110?1:0;
  const index=a.reduce?held:repeat?((frame%frames.length)+frames.length)%frames.length:
    a.pose==='idle'&&frame===0?restCel:Math.max(0,Math.min(frames.length-1,frame));
   const force=a.chip==='force',left=a.facing<0;
-  const directed=!!(a.deep&&(a.weapon||a.style==='cqc')||a.armed&&frames[index].arc);
+  const melee=a.deep&&(a.style==='cqc'||a.style==='parry');
+  const directed=!!(a.deep&&a.weapon||melee||a.armed&&frames[index].arc);
   const direction=directed&&Number.isFinite(a.aimX)&&Number.isFinite(a.aimY)?
     (Math.round(Math.atan2(a.aimY!,a.aimX!*(left?-1:1))*8/Math.PI)+16)%16:0;
-  const airReach=direction>0&&!!a.airborne;
+  const airReach=!!a.airborne&&(direction>0||!!melee);
   const recoil=a.weapon&&a.recoil&&a.recoil>=(a.weapon==='pistol'?7:a.weapon==='shotgun'?17:4)?2:0;
   const deepKey=a.deep?':heat:'+(a.style||'base')+':'+(a.weapon||'bare')+':'+(a.combo||0)+':'+recoil:'';
   const key=deepKey+a.pose+':'+index+':'+(a.armed?1:0)+':'+(force?1:0)+':'+(left?1:0)+':'+direction+':'+Number(airReach);
   let cell=bank.get(key);
   if(!cell){cell=a.deep&&a.weapon?carriedCell(frames[index],a.pose,index,left,a.weapon,direction,recoil):
-    a.deep&&a.style==='cqc'?comboCell(frames[index],a.pose,index,left,(a.combo??0)%3,direction):
-    craft(frames[index],a.pose,index,a.armed,force,left,direction,airReach);
+    melee?comboCell(frames[index],a.pose,index,left,(a.combo??0)%3,direction,airReach,a.style==='parry'):
+    craft(frames[index],a.pose,index,a.armed,force,left,direction,airReach,
+      !!a.deep&&frames!==poses[a.pose]&&frames!==grappleCels);
     bank.set(key,cell);
   }
   const px=Math.floor(x),py=Math.floor(y);
