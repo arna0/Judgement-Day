@@ -219,7 +219,10 @@ function folio(c:Pen,flip:number,mark:number){
  poly(c,'#342735',[[177,95],[211,92],[225,105],[191,110],[171,104]]);
  poly(c,'#a48374',[[175,94],[211,91],[222,103],[190,108],[171,102]]);
  poly(c,'#c9ad8f',[[178,94],[209,92],[219,102],[190,106],[174,102]]);
- path(c,'#d5bd9c',[177,95],[205,93],[211,94]);label(c,'ДЕЛО',185,96,'#8f7066');
+ path(c,'#d5bd9c',[177,95],[205,93],[211,94]);label(c,'04-16',184,95,'#836962');
+ // The charge is the one field crossed out. At this scale it is a thick
+ // marker stroke; its expanded counterpart carries the readable «СТАТЬЯ».
+ line(c,'#302c36',186,102,206,100);line(c,'#38303a',186,103,207,101);
  for(let j=0;j<5;j++)line(c,j<mark?'#795c66':'#ab8d7f',185+j*3,103-j*.33,188+j*3,103-j*.33);
  if(flip>.01){const h=flip*11;poly(c,'#776064',[[184,94],[214,94-h*.44],[213,99-h],[195,105],[177,103]]);poly(c,'#e2c7a0',[[184,93],[214,93-h*.44],[213,98-h],[194,104],[177,102]]);line(c,'#b89179',186,94,211,94-h*.48);}
 }
@@ -246,13 +249,16 @@ export function paintActOneInterviewWide(c:Pen,p:ActOneCutOptions,t:number,dt:nu
  chair(c,49,73,1);chair(c,263,67,-1,true);legs(c,'marat');legs(c,'doctor');
  const a=p.direction.action,idle=p.reduced?0:Number(Math.sin(t/1270)>.63);
  const lean=a==='lean_forward'?ease(dt/400):0,turn=a==='look_away'?ease(dt/400):0,back=a==='lean_back'?ease(dt/510):0;
- const mx=90+Math.round(lean*7-turn*2),my=58+Math.round(lean*3)-idle,dx=219+Math.round(back*7),dy=51-Math.round(back*3);
+ const bowed=a==='head_down'?1:0;
+ const mx=90+Math.round(lean*7-turn*2)+bowed,my=58+Math.round(lean*3)-idle+bowed,dx=219+Math.round(back*7),dy=51-Math.round(back*3);
  trunk(c,'marat',mx,my);trunk(c,'doctor',dx,dy);
  const talking=p.typing!==false&&!p.reduced?1+mod(Math.floor(p.letterTick??t/55),3):0,
   blinkMarat=t>0&&mod(t+491,4110)>4006,blinkDoctor=t>0&&mod(t+1357,4820)>4690;
  const off=a==='remove_glasses'?p.reduced||dt>=380:!!p.doctorGlassesOff;
- face(c,'marat',mx+(turn>.6?-2:0),my,turn>.6?-1:1,blinkMarat,p.speaker==='marat'?talking:0,!!lean);
- face(c,'doctor',dx,dy,-1,blinkDoctor,p.speaker==='doctor'?talking:0,a==='write_note',off);
+ face(c,'marat',mx+(turn>.6?-2:0),my+bowed*3,turn>.6?-1:1,blinkMarat,p.speaker==='marat'?talking:0,!!lean||!!bowed);
+ if(bowed&&!p.reduced&&mod(t+90,1900)<128){r(c,'#8cb9b6',mx-7,my+5,1,1);glow(c,'#70999f',mx-7,my+5,3,2,.21);}
+ const glance=a==='look_at_folder'?ease((dt-120)/600):0;
+ face(c,'doctor',dx-Math.round(glance),dy+Math.round(glance*2),-1,blinkDoctor,p.speaker==='doctor'?talking:0,a==='write_note'||glance>.42,off);
  desk(c);
  const writing=a==='write_note',write=writing?ease((dt-197)/900):0,flipping=a==='flip_page',fl=flipping?pulse(dt,97,242,564):0;
  folio(c,fl,Math.floor(write*5));recorder(c,t,p.recording!==false);cup(c,t,a==='slam_table'?Math.round(pulse(dt,300,385,558)*8):0);
@@ -266,7 +272,13 @@ export function paintActOneInterviewWide(c:Pen,p:ActOneCutOptions,t:number,dt:nu
  const handY=mix([196,97],[203,98],back);
  arm(c,'doctor',{shoulder:[dx-10,dy+24],elbow:[207+back*2,92-back*2],wrist:handY,vector:[-1,.17]},true);
  let dw=dw0,de:Point=[dx+2,108],direction:Point=[-1,-.06];
- if(a==='remove_glasses'){
+ if(a==='adjust_glasses'){
+  // The bridge stays on her nose; the index finger lifts and leaves the rim.
+  const touch=pulse(dt,60,287,645);
+  dw=mix(dw0,[dx-7,dy+3],touch);de=mix([dx+2,108],[dx+13,dy+32],touch);
+  direction=[-1+touch*.30,-.06-touch*.86];
+  if(!p.reduced&&dt>254&&dt<433){const s=1+Math.floor((dt-254)/28);r(c,'#b1cfcb',dx-s,dy-2,2,1);}
+ }else if(a==='remove_glasses'){
   const reach=ease((dt-28)/330),lower=ease((dt-378)/400),release=ease((dt-788)/264);
   const temple:Point=[dx+4,dy+1],tray:Point=[195,107];
   dw=mix(mix(mix(dw0,temple,reach),tray,lower),dw0,release);de=mix([dx+2,108],[dx+21,dy+33],reach*(1-lower));

@@ -107,10 +107,63 @@ function ring(c:Pen,x:number,y:number,age:number,radius:number,reduce:boolean){
  }
  c.globalAlpha=a;
 }
+/** A few streaks of pipe water on the plate lip, not moving hazards. Shadows stay
+ * below the footing so the wet patches never read as holes in the floor. */
+function leaks(c:Pen,s:CombatState,cam:number,reduced:boolean){
+ const floor=COMBAT_ROOMS[s.room].floor,age=reduced?14:s.worldTime,worldXs=[[95,377],[276,487],[350,702],[95,447]][s.room];
+ for(const x of worldXs){const sx=x-cam;if(!at(sx,-20,404))continue;
+  const t=mod(age+x,119),h=s.room===3?42:49;
+  r(c,'#293a47',sx-12,floor+3,25,1);r(c,'#43545d',sx-7,floor+4,10,1);r(c,'#58616a',sx+6,floor+4,4,1);
+  if(t<37){const yy=floor-h+Math.round(h*t*t/(37*37));r(c,'#73929a',sx,yy,1,2);}
+  else if(t<54){const dx=1+Math.floor((t-37)/3);r(c,'#607681',sx-dx,floor+2,3,1);r(c,'#7b8686',sx+dx-1,floor+2,2,1);}
+ }
+}
+function looseReceipt(c:Pen,s:CombatState,cam:number,reduced:boolean){
+ const x=557-cam,y=118;if(!at(x))return;
+ if(s.trial.evidence){r(c,'#839485',x+15,y-18,2,1);return;}
+ // The curled corner under the printer disappears permanently for this room once collected.
+ r(c,'#27262b',x+9,y-14,10,8);r(c,'#c9b88f',x+9,y-14,9,5);r(c,'#e1cf9d',x+10,y-12,7,1);
+ r(c,'#766555',x+10,y-13,5,1);r(c,'#766555',x+11,y-11,3,1);r(c,'#aa987b',x+10,y-9,8,1);
+ const phase=reduced?0:Math.floor(s.worldTime/36)%3;r(c,phase===1?'#edc483':'#bb9865',x+15,y-19,2,1);
+}
+function relayShutter(c:Pen,s:CombatState,cam:number,front:boolean,reduced:boolean){
+ const x=328-cam;if(!at(x))return;
+ const heavy=s.guards.find(g=>g.id==='relay-shield'),h=heavy?Math.max(0,37-Math.floor((reduced?14:heavy.poseTime)*3)):37;
+ // Closed scenery belongs behind the cast. The lifting grille briefly masks a
+ // responding guard's arrival; no phantom barricade intersects the playable deck.
+ if((!heavy&&front)||(heavy&&!front)||h<=0)return;
+ r(c,'#303d44',x,146,26,h);
+ for(let k=1;k<h;k+=4){r(c,'#536065',x,146+k,26,1);if(k+1<h)r(c,'#222e37',x,147+k,26,1);}
+ r(c,'#766c5e',x,145+h,26,1);if(h>=17){r(c,'#292d33',x+7,146+h-13,12,3);r(c,'#998868',x+10,146+h-12,7,1);}
+}
+function keepsake(c:Pen,s:CombatState,cam:number,reduced:boolean){
+ const x=630-cam,y=181;if(!at(x))return;
+ if(!s.trial.charm){
+  // Frayed ring on the upper left, asymmetrical red plastic, cindered bottom.
+  r(c,'#786774',x-3,y-4,4,1);r(c,'#8d8283',x-4,y-3,1,2);r(c,'#8c7175',x,y-3,1,2);r(c,'#503e48',x-3,y-1,3,1);
+  line(c,'#a46065',x,y-2,x+2,y-1);r(c,'#8c3847',x+1,y-1,5,2);r(c,'#ac4f55',x+2,y,5,1);r(c,'#5f303b',x+2,y+1,6,1);
+  r(c,'#291f2a',x+4,y+2,3,1);r(c,'#39303c',x+8,y+1,1,1);
+  const tick=mod(s.worldTime,151);if(!reduced&&tick>=25&&tick<34){r(c,'#b991b4',x-3,y-4,2,1);if(tick<29)r(c,'#856f9c',x+6,y-3,2,1);}
+ }
+ // The hook lies behind this shallow pipe cuff, not painted over the foreground.
+ r(c,'#28242f',x-7,y-6,6,6);r(c,'#6d5654',x-7,y-6,6,1);r(c,'#463944',x-6,y-5,4,5);
+}
+function ember(c:Pen,s:CombatState,cam:number,reduced:boolean){
+ const g=s.guards.find(g=>g.id==='lock-01');if(!g||g.mode!=='patrol'||g.timer<=0||g.stunTicks>0||!at(g.x-cam))return;
+ // The stub stays tucked at the corner of the guard's mouth. Suspicion makes him drop it.
+ const dir=g.facing,x=Math.round(g.x)-cam+dir*5,y=g.y-24,tick=reduced?42:Math.floor(g.poseTime);
+ line(c,'#c0b195',x,y,x+dir*4,y-1);r(c,mod(tick,91)<18?'#ffc48b':'#bc785c',x+dir*4,y-1,1,1);
+ if(reduced)return;
+ const a=c.globalAlpha;for(let i=0;i<4;i++){const t=mod(tick+i*12,56)/56,drift=Math.sin(t*5+i)*2+t*4;
+  c.globalAlpha=a*.36*(1-t);r(c,'#a7a5ae',x+dir*(4+drift),y-2-t*13,t>.5?2:1,2);
+ }c.globalAlpha=a;
+}
 export function paintCombatEnvironment(c:Pen,s:CombatState,camera:number,reduced=false):void{
  if(!s.env)return;const cam=Math.round(camera);
  c.save();try{
-  c.imageSmoothingEnabled=false;ribs(c,s,cam);
+  c.imageSmoothingEnabled=false;ribs(c,s,cam);leaks(c,s,cam,reduced);
+  if(s.room===2){relayShutter(c,s,cam,false,reduced);looseReceipt(c,s,cam,reduced);}
+  if(s.room===3)keepsake(c,s,cam,reduced);
   for(const v of s.env.valves){valve(c,v,cam,reduced?0:s.worldTime);mist(c,v,cam,false,reduced);}
   for(const d of s.env.doors)door(c,d,cam,reduced);
   for(const q of s.env.props)if(q.state!=='held'&&q.state!=='flying')prop(c,q,cam,s.worldTime,reduced);
@@ -119,7 +172,7 @@ export function paintCombatEnvironment(c:Pen,s:CombatState,camera:number,reduced
 export function paintCombatEnvironmentFront(c:Pen,s:CombatState,camera:number,reduced=false):void{
  if(!s.env)return;const cam=Math.round(camera);
  c.save();try{
-  c.imageSmoothingEnabled=false;
+  c.imageSmoothingEnabled=false;if(s.room===0)ember(c,s,cam,reduced);if(s.room===2)relayShutter(c,s,cam,true,reduced);
   for(const q of s.env.props)if(q.state==='held'||q.state==='flying'){
    if(q.state==='flying'&&s.chronoActive)paintActOneTracer(c,{x:q.x-cam,y:q.y,vx:q.vx,vy:q.vy,thrown:true,chrono:true,reducedMotion:reduced});
    prop(c,q,cam,s.worldTime,reduced);

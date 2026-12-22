@@ -1,5 +1,5 @@
 /** Four Heat utility sets. Walkable silhouettes are taken directly from simulation geometry. No gameplay state here. */
-import {type Pen,clamp,mod,rnd,rect as r,line,poly,oval,glow,dap,bolt,label,wire,frame,vent,pipe,sprite,staticStrip} from './act-one-ink.ts';
+import {type Pen,clamp,mod,rnd,rect as r,line,poly,oval,glow,dap,bolt,label,wire,frame,vent,pipe,staticStrip} from './act-one-ink.ts';
 export type ActOneRoomArt={width:number;floor:number;exitX:number;platforms:readonly {x:number;y:number;w:number}[];cover:readonly {x:number;y:number;w:number;h:number}[]};
 const rooms=[
  {deep:'#101927',wall:'#25313f',face:'#334650',rim:'#74858a',light:'#9ac9be',trim:'#456d71',name:'ШЛЮЗ'},
@@ -80,9 +80,18 @@ function switchroom(c:Pen,w:number,p:Palette){
  ducts(c,w,p);for(let x=22;x<w-40;x+=154){pipe(c,x,46,109,4,false,'cyan');pipe(c,x+104,46,5,24,true,'cyan');}
  for(let k=0;k<12;k++){const x=20+k*68;cabinet(c,x,71,28,96,p,k);cabinet(c,x+30,80,27,87,p,k+2);if(k%3===1)stencilled(c,x,59,`Ш-${String(k).padStart(2,'0')}`,p);}
  for(const x of [85,312,622]){lamp(c,x,47,28,'#bfc1a5','#739386');beam(c,x+14,49,55,117,'#65776a');}pillar(c,380,53,126,p);
- // Evidence reader is mounted on the upper-tier deck exactly at the simulation's thermal log.
- const x=557,y=118;pipe(c,x-7,y-19,5,17,true);r(c,'#16212a',x-12,y-31,26,20);frame(c,x-11,y-32,24,19,'#1c2029','#665b4d','#b69b77');r(c,'#312c2b',x-8,y-29,18,12);r(c,'#947848',x-7,y-28,17,10);r(c,'#e5bd73',x-6,y-26,12,1);r(c,'#d8b974',x-6,y-23,10,1);r(c,'#c7a16c',x-6,y-20,7,1);
- r(c,'#9a8468',x-9,y-12,20,2);r(c,'#302f32',x-10,y-10,22,4);r(c,'#9c8b70',x+5,y-9,4,1);glow(c,'#b58943',x,y-24,17,12,.20);
+ // Amber index glass and mechanical printer: the upper path leads to a
+ // specific signed receipt, not a generic glowing security terminal.
+ const x=557,y=118;pipe(c,x-4,y-19,6,18,true);pipe(c,x+10,y-14,4,11,true,'rust');
+ r(c,'#131b25',x-18,y-34,40,24);frame(c,x-19,y-35,40,23,'#181c23','#776650','#c5a576');
+ frame(c,x-17,y-33,24,15,'#302a29','#bb8c48','#ecc579');r(c,'#d5a659',x-15,y-30,20,8);
+ label(c,'23:00',x-14,y-29,'#48332c');r(c,'#6d593e',x-16,y-20,21,1);
+ r(c,'#4c4944',x+9,y-31,9,10);label(c,'88',x+10,y-29,'#e0ca97');
+ r(c,'#2c2a2e',x-17,y-16,32,3);r(c,'#bc9c6d',x-16,y-16,11,1);r(c,'#22242b',x+7,y-17,12,4);
+ r(c,'#95816c',x-12,y-11,24,2);glow(c,'#b58943',x-4,y-25,20,14,.19);
+ // A shutter below the switchboard has a legitimate service alcove behind it.
+ frame(c,324,141,34,43,'#121925','#33424a','#647679');r(c,'#18232f',327,145,28,38);
+ label(c,'ДЕЖ',330,136,'#90927d');
 }
 function furnace(c:Pen,x:number,y:number,w:number,h:number,k:number){
  // Curved riveted pressure body with a sight glass and large insulated feed pipes.
@@ -100,8 +109,29 @@ function boiler(c:Pen,w:number,p:Palette){
  for(const [x,y,sw,sh,k] of [[20,82,65,87,0],[117,73,74,94,1],[229,83,74,83,2],[331,65,85,106,3],[468,79,72,88,4],[559,79,56,87,5]] as const)furnace(c,x,y,sw,sh,k);
  for(const x of [93,213,446]){pipe(c,x,57,9,102,true,'rust');pipe(c,x-10,101,23,5,false,'rust');valve(c,x+5,108,6,'#927372');}
  r(c,'#151a25',618,74,36,106);pipe(c,640,65,10,110,true,'rust');pipe(c,617,157,10,21,true,'rust');pipe(c,618,156,27,6,false,'rust');
- // A bent ring and a nicked enamel swallow, understated in the service chase until the player inspects it.
- sprite(c,['..ooo..','..olo..','...o...','.o.s.o.','..oto..','...o...','..o....'],{o:'#6b5667',l:'#bc9991',s:'#ad768a',t:'#cf9a96'},627,177);
+ // A packing bench, open ribbed military transit case and displaced foam.
+ // Two frames of dented copper and a forked blue fracture have the same
+ // silhouette as the close-up. A boot heel left black tread across the insert.
+ const bx=570,by=166;
+ r(c,'#171b24',bx-28,by+1,53,4);r(c,'#7e6960',bx-27,by,51,2);r(c,'#4a4547',bx-26,by+2,49,2);
+ for(const leg of [bx-23,bx+20]){r(c,'#1c202a',leg,by+4,4,14);r(c,'#5c5757',leg+1,by+4,1,13);r(c,'#82716b',leg-1,by+16,6,1);}
+ line(c,'#41424a',bx-22,by+13,bx+19,by+11);
+ poly(c,'#141a23',[[bx-21,by-11],[bx-23,by-24],[bx-20,by-27],[bx+11,by-27],[bx+15,by-14],[bx+12,by-9]]);
+ poly(c,'#706e60',[[bx-20,by-11],[bx-21,by-23],[bx-19,by-25],[bx+10,by-25],[bx+12,by-14],[bx+10,by-11]]);
+ poly(c,'#383c3c',[[bx-18,by-13],[bx-20,by-22],[bx+9,by-22],[bx+10,by-15],[bx+8,by-13]]);
+ for(let k=0;k<4;k++)line(c,'#51534f',bx-16+k*6,by-21,bx-15+k*6,by-14);
+ r(c,'#ada084',bx-20,by-25,29,1);r(c,'#a49379',bx+8,by-22,2,3);
+ poly(c,'#181c25',[[bx-19,by-12],[bx+12,by-12],[bx+20,by-8],[bx+17,by],[bx-20,by],[bx-23,by-5]]);
+ poly(c,'#828173',[[bx-18,by-12],[bx+11,by-12],[bx+18,by-8],[bx-19,by-7],[bx-21,by-8]]);
+ r(c,'#272d30',bx-18,by-10,29,3);r(c,'#4c514a',bx-20,by-6,37,5);r(c,'#a59a80',bx-19,by-7,35,1);
+ for(const dx of [-15,10]){r(c,'#2c3237',bx+dx,by-5,3,5);r(c,'#c2ac84',bx+dx,by-4,3,1);}
+ // Broken optical ring folded into opposing halves. Boot marks run across both.
+ poly(c,'#713f3b',[[bx-12,by-15],[bx-7,by-17],[bx-1,by-15],[bx+1,by-11],[bx-8,by-9],[bx-13,by-11]]);
+ line(c,'#c99263',bx-12,by-14,bx-7,by-16);line(c,'#c99263',bx-7,by-16,bx-4,by-15);
+ r(c,'#51717a',bx-10,by-14,6,3);line(c,'#bbd3c2',bx-10,by-14,bx-6,by-13);
+ r(c,'#1e2831',bx-8,by-14,1,3);line(c,'#cea17a',bx+1,by-10,bx+5,by-13);r(c,'#759fa1',bx+2,by-12,3,1);
+ for(let t=0;t<3;t++){r(c,'#303133',bx-3+t*3,by-14+t,2,2);r(c,'#262a2a',bx+t*3,by-14+t,2,1);}
+ r(c,'#aab9a9',bx+12,by-9,2,1);r(c,'#5a676d',bx+22,by-2,2,1);
  stencilled(c,266,55,'ТЕПЛО 09',p);for(const x of [55,342,559]){lamp(c,x,47,16,'#d2aa88','#ad6f51');beam(c,x+9,54,53,99,'#935a43');}
 }
 function platform(c:Pen,q:{x:number;y:number;w:number},p:Palette,k:number){
@@ -125,7 +155,7 @@ export function paintActOneRoom(c:Pen,index:number,room:ActOneRoomArt,camera:num
  // Caveat: dimensions/exit are part of the cache key so an editor can move the door without stale art.
  staticStrip(c,`a1-heat-${id}:${w}:${room.floor}:${room.exitX}`,w,216,cam,g=>{backdrop(g,w,p);[sluice,watch,switchroom,boiler][id](g,w,p);hatch(g,room.exitX,room.floor,p,id);floor(g,w,room.floor,p,id);});
  c.translate(-cam,0);
- if(!reduce){if(id===0){steam(c,191,166,t);steam(c,95,125,t*.8+5);}if(id===3)steam(c,447,113,t*.7);if(id===1){for(let j=0;j<4;j++){const x=34+j*157;if(x+35<cam||x>cam+384)continue;r(c,'#41586b',x+3,80+mod(Math.floor(t/11)+j*3,11),18,1);}}if(id===2){const k=Math.floor(t/30)%2;r(c,k?'#b6b08e':'#939c89',552,96,4,1);}}
+ if(!reduce){if(id===0){steam(c,191,166,t);steam(c,95,125,t*.8+5);}if(id===3)steam(c,447,113,t*.7);if(id===1){for(let j=0;j<4;j++){const x=34+j*157;if(x+35<cam||x>cam+384)continue;r(c,'#41586b',x+3,80+mod(Math.floor(t/11)+j*3,11),18,1);}}}
  for(let i=0;i<room.platforms.length;i++){const q=room.platforms[i];if(q.x+q.w>=cam-3&&q.x<cam+386)platform(c,q,p,i);}
  for(let i=0;i<room.cover.length;i++){const b=room.cover[i];if(b.x+b.w>=cam-3&&b.x<cam+386)crate(c,b,p,i);}
  c.restore();

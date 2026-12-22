@@ -3,7 +3,7 @@
  * The simulation owns no globals, timers, DOM, save slots or render context. */
 import type {DroneVisual,DroneDisable,SecurityPanelVisual} from './types/contracts.ts';
 
-import {createEnv,envInteraction,envInteract,isSteamObscured,stepEnv,doorOccludes,extraGuards,type RoomEnv,type EnvironmentEventType} from './act-one-env.ts';
+import {createEnv,envInteraction,envInteract,isSteamObscured,stepEnv,doorOccludes,reserveGuards,type RoomEnv,type EnvironmentEventType} from './act-one-env.ts';
 
 export const COMBAT_TUNING = Object.freeze({
   chronoScale:.25, strideDash:12, missCooldown:17, armedWarning:21, meleeWarning:18,
@@ -12,43 +12,44 @@ export const COMBAT_TUNING = Object.freeze({
 export type CombatChip = 'quiet' | 'force';
 export type Facing = -1 | 1;
 export type CombatInput = {left:boolean;right:boolean;jump:boolean;crouch:boolean;dash:boolean;attack:boolean;chrono:boolean;interact:boolean;throw?:boolean;aimX?:number;aimY?:number};
-export type HintID='crouch'|'attack'|'dash'|'chrono'|'parry';
+export type HintID='crouch'|'attack'|'dash'|'chrono'|'parry'|'throw';
 export type CombatStatus='playing'|'slip'|'exit'|'complete';
 export type GuardKind='guard'|'marksman'|'warden';
 export type GuardMode='patrol'|'investigate'|'alert'|'windup'|'recovery'|'down';
-export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|EnvironmentEventType;
+export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|EnvironmentEventType;
 export type CombatEvent={type:CombatEventType;x:number;y:number;id?:string;kind?:'ko'|'kill'|'plate'|'wound'|DroneDisable;method?:DroneDisable;facing?:Facing;dx?:number;dy?:number;via?:'melee'|'reflect'};
 export type GuardSeed={id:string;kind:GuardKind;x:number;y:number;facing:Facing;left:number;right:number;wait:number;postRadius?:number};
 export type DroneSeed={id:string;facing:Facing;waypoints:readonly {x:number;y:number}[]};
 export type RoomHint={id:HintID;x:number;y:number;text:string};
 export type CombatRoom={id:string;name:string;width:number;floor:number;exitX:number;platforms:readonly {x:number;y:number;w:number}[];
  walls:readonly {x:number;y:number;w:number;h:number}[];cover:readonly {x:number;y:number;w:number;h:number}[];guards:readonly GuardSeed[];camera:{x:number;y:number;range:number}|null;
- interactables:readonly {id:'evidence'|'charm';x:number;y:number}[];hints:readonly RoomHint[];
+ interactables:readonly {id:'evidence'|'charm'|'filter';x:number;y:number}[];hints:readonly RoomHint[];
  drones?:readonly DroneSeed[];panel?:{x:number;y:number}};
 const floor=184;
+const brokenFilter={id:'filter',x:570,y:floor} as const;
 const cover=(x:number,w:number,h=23)=>({x,y:floor-h,w,h});
 const guard=(id:string,kind:GuardKind,x:number,y:number,facing:Facing,left:number,right:number,wait:number):GuardSeed=>({id,kind,x,y,facing,left,right,wait});
 export const COMBAT_ROOMS:readonly CombatRoom[]=[
  {id:'airlock',name:'Шлюз',width:470,floor,exitX:447,walls:[{x:188,y:125,w:7,h:24}],
   platforms:[{x:96,y:151,w:76},{x:186,y:124,w:106},{x:317,y:148,w:52}],cover:[cover(127,41),cover(306,38)],
   guards:[guard('lock-01','guard',254,184,1,248,326,270)],camera:null,interactables:[],
-  hints:[{id:'crouch',x:130,y:145,text:'[S] Тише'},{id:'attack',x:239,y:141,text:'[J / ЛКМ] Удар'}]},
+  hints:[{id:'crouch',x:130,y:145,text:'[S] Тише'},{id:'throw',x:180,y:109,text:'[F] Бросок'},{id:'attack',x:258,y:135,text:'[J / ЛКМ] Удар'}]},
  {id:'watch',name:'Коридор наблюдения',width:690,floor,exitX:667,walls:[{x:250,y:121,w:6,h:28},{x:444,y:129,w:6,h:19}],
   platforms:[{x:85,y:151,w:75},{x:169,y:120,w:83},{x:280,y:128,w:173},{x:497,y:149,w:71}],
   cover:[cover(139,42),cover(302,42),cover(476,43)],camera:{x:243,y:63,range:36},interactables:[],
   drones:[{id:'sky-watch',facing:1,waypoints:[{x:319,y:111},{x:395,y:106},{x:444,y:114},{x:334,y:115}]}],panel:{x:150,y:164},
-  guards:[guard('watch-01','guard',466,184,1,422,532,75),guard('watch-02','marksman',382,128,-1,350,409,155)],
-  hints:[{id:'dash',x:209,y:153,text:'[SHIFT] Под камерой'},{id:'chrono',x:285,y:91,text:'[K / ПКМ] Хроно'},{id:'parry',x:397,y:92,text:'[ЛКМ / J] Навстречу импульсу'}]},
+  guards:[guard('watch-02','marksman',382,128,-1,350,409,155)],
+  hints:[{id:'dash',x:209,y:153,text:'[Q] Под камерой'},{id:'chrono',x:285,y:91,text:'[Shift / ПКМ] Хроно'},{id:'parry',x:397,y:92,text:'[ЛКМ / J] Навстречу импульсу'}]},
  {id:'switchboard',name:'Щитовая',width:860,floor,exitX:837,walls:[{x:484,y:119,w:7,h:29},{x:657,y:134,w:7,h:15}],
   platforms:[{x:64,y:151,w:91},{x:154,y:118,w:126},{x:312,y:118,w:144},{x:480,y:118,w:155},{x:658,y:133,w:108},{x:785,y:154,w:43}],
   cover:[cover(107,45),cover(290,45),cover(442,59),cover(672,40)],camera:null,
-  guards:[guard('relay-01','guard',236,184,-1,231,246,180),guard('relay-02','marksman',278,184,-1,270,282,160),guard('relay-03','guard',667,184,1,620,723,90)],
+  guards:[guard('relay-01','guard',236,184,-1,231,246,180),guard('relay-02','marksman',278,184,-1,270,282,160)],
   interactables:[{id:'evidence',x:557,y:118}],hints:[],
   drones:[{id:'sky-relay',facing:-1,waypoints:[{x:590,y:94},{x:555,y:98},{x:468,y:103},{x:522,y:95}]}],panel:{x:133,y:164}},
  {id:'boiler',name:'Котельная',width:720,floor,exitX:697,walls:[{x:296,y:125,w:7,h:24}],
   platforms:[{x:87,y:151,w:96},{x:206,y:124,w:97},{x:439,y:141,w:97}],
   cover:[cover(110,46,24),cover(595,34,29)],camera:null,
-  guards:[guard('vector-07','warden',389,184,-1,280,490,70)],interactables:[{id:'charm',x:630,y:184}],hints:[]},
+  guards:[guard('vector-07','warden',389,184,-1,280,490,70)],interactables:[brokenFilter,{id:'charm',x:630,y:184}],hints:[]},
 ];
 export type CombatPlayer={x:number;y:number;vx:number;vy:number;facing:Facing;grounded:boolean;crouched:boolean;hp:number;hurtTicks:number;
  moveTicks:number;stride:number;dashTicks:number;dashCooldown:number;dashFacing:Facing;attackTicks:number;attackFacing:Facing;attackTargets:string[];
@@ -61,7 +62,7 @@ export type CombatDrone=DroneVisual & {vx:number;vy:number;baseY:number;waypoint
  burstTicks:number;cooldown:number;disabledAt:number|null;crashed:boolean};
 export type CombatProjectile={id:number;owner:string;x:number;y:number;vx:number;vy:number;ttl:number;reflected:boolean};
 export type RoomRecord={kills:number;knockouts:number;evidence:boolean;charm:boolean};
-export type CombatState={env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
+export type CombatState={filterSeen:boolean;env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
  drones:CombatDrone[];panel:SecurityPanelVisual|null;charge:number;chronoActive:boolean;chronoLatch:boolean;chargeDelay:number;hitStopTicks:number;cameraHeat:number;cameraAlarm:boolean;stealthPass:boolean;slips:number;
  trial:RoomRecord;cleared:RoomRecord[];seenHints:HintID[];hintTicks:Partial<Record<HintID,number>>;lastSlip:string|null;shotId:number;held:number};
 const blank=():RoomRecord=>({kills:0,knockouts:0,evidence:false,charm:false});
@@ -80,6 +81,7 @@ function seedPanel(room:CombatRoom):SecurityPanelVisual|null{return room.panel?{
 /** Fill only absent fields when loading a v0.8 cassette; a defeated actor or recorded fact never respawns. */
 export function rehydrateCombat(s:CombatState):CombatState{
  const r=COMBAT_ROOMS[s.room];
+ if(typeof s.filterSeen!=='boolean')s.filterSeen=false;
  if(!Array.isArray(s.drones))s.drones=(r.drones??[]).map(seedDrone);
  if(s.panel===undefined)s.panel=seedPanel(r);
  if(s.env===undefined){
@@ -92,7 +94,6 @@ export function rehydrateCombat(s:CombatState):CombatState{
     if(index!==-1)s.guards[index]=seedGuard(seed);
    }
   }
-  for(const seed of extraGuards(s.room))if(!s.guards.some(g=>g.id===seed.id))s.guards.push(seedGuard(seed));
  }
  const p=s.player;
  if(p.attackX===undefined || p.attackCooldown===undefined){
@@ -103,10 +104,10 @@ export function rehydrateCombat(s:CombatState):CombatState{
  for(const g of s.guards)if(g.stunTicks===undefined){g.stunTicks=0;g.shieldOpenTicks=0;g.kickX=0;}
  return s;
 }
-export function createCombat(chip:CombatChip):CombatState{return {chip,env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:[...COMBAT_ROOMS[0].guards,...extraGuards(0)].map(seedGuard),projectiles:[],drones:[],panel:null,
+export function createCombat(chip:CombatChip):CombatState{return {chip,filterSeen:false,env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:COMBAT_ROOMS[0].guards.map(seedGuard),projectiles:[],drones:[],panel:null,
  charge:100,chronoActive:false,chronoLatch:false,chargeDelay:0,hitStopTicks:0,cameraHeat:0,cameraAlarm:false,stealthPass:false,slips:0,trial:blank(),cleared:[],seenHints:[],hintTicks:{},
  lastSlip:null,shotId:0,held:0}}
-function enter(s:CombatState,room:number){const r=COMBAT_ROOMS[room];s.room=room;s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);s.guards=[...r.guards,...extraGuards(room)].map(seedGuard);s.env=createEnv(room);
+function enter(s:CombatState,room:number){const r=COMBAT_ROOMS[room];s.room=room;s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);s.guards=r.guards.map(seedGuard);s.env=createEnv(room);s.filterSeen=false;
  s.drones=(r.drones??[]).map(seedDrone);s.panel=seedPanel(r);
  s.projectiles=[];s.trial=blank();s.charge=100;s.chronoActive=false;s.chronoLatch=false;s.chargeDelay=0;s.hitStopTicks=0;s.cameraHeat=0;s.cameraAlarm=false;s.stealthPass=false;
  // Keep edge buttons held across the frame boundary: E must not open two doors at once.
@@ -487,17 +488,33 @@ export function canExitCombat(s:CombatState):boolean{
  return s.room!==3||s.guards.every(g=>g.kind!=='warden'||g.mode==='down');
 }
 export function combatExitHint(s:CombatState):string|null{return canExitCombat(s)?null:s.room===0?'Спрячься за ящиком [S] или выведи дозорного из строя.':'Щит держит удар спереди. Зайди с тыла, зайди сверху или сбей щит броском.'}
-export function combatInteraction(s:CombatState):'evidence'|'charm'|'exit'|'locked'|'descend'|'hack'|'pickup'|'open-door'|null{
+export function combatInteraction(s:CombatState):'evidence'|'charm'|'filter'|'exit'|'locked'|'descend'|'hack'|'pickup'|'open-door'|null{
  const p=s.player,r=COMBAT_ROOMS[s.room];
- for(const item of r.interactables){if(!s.trial[item.id]&&near(p.x,item.x,23)&&near(p.y,item.y,16))return item.id}
+ for(const item of r.interactables){
+  if(item.id==='charm'&&!s.filterSeen)continue;
+  if(!near(p.x,item.x,23)||!near(p.y,item.y,16))continue;
+  if(item.id==='filter'){if(!s.filterSeen&&canExitCombat(s))return 'filter'}else if(!s.trial[item.id])return item.id;
+ }
  if(nearPanel(s))return 'hack';
  // The rightmost bridge ends above the switchboard door; do not offer a door while still on it.
- if(s.room===2&&p.y!==r.floor&&near(p.x,r.exitX,36))return standsOnBridge(p,r)?'descend':null;
- if(near(p.x,r.exitX,26)&&near(p.y,r.floor,20))return canExitCombat(s)?'exit':'locked';
+ const exitReach=s.room===2?36:26;
+ // Every position that advertises E above this door also accepts a new E below.
+ if(s.room===2&&p.y!==r.floor&&near(p.x,r.exitX,exitReach))return standsOnBridge(p,r)?'descend':null;
+ if(near(p.x,r.exitX,exitReach)&&near(p.y,r.floor,20)){
+  if(!canExitCombat(s))return 'locked';
+  return s.room===3&&!s.filterSeen?'filter':'exit';
+ }
  return envInteraction(s);
+}
+// The crushed filter is the purpose of this trip, not a collectible. Stop once for
+// the case, even after a long jump or when resuming a checkpoint already at the exit.
+function seeFilter(s:CombatState,out:CombatEvent[]){
+ if(s.room!==3||s.filterSeen)return;
+ s.filterSeen=true;out.push(ev('filter',brokenFilter.x,brokenFilter.y-20,'filter'));
 }
 function interact(s:CombatState,out:CombatEvent[]){const action=combatInteraction(s),p=s.player;if(action==='locked'){out.push(ev('block',p.x,p.y,'door'));return}
  if(action==='pickup'||action==='open-door'){envInteract(s,action,out);return}
+ if(action==='filter'){seeFilter(s,out);return}
  if(action==='descend'){dropThrough(p);out.push(ev('descend',p.x,p.y));return}
  if(action==='exit'){s.status='exit';s.chronoActive=false;out.push(ev('clear',p.x,p.y,COMBAT_ROOMS[s.room].id),ev('exit',p.x,p.y));return}
  if(action==='evidence'||action==='charm'){s.trial[action]=true;out.push(ev(action,p.x,p.y-20,action))}}
@@ -518,10 +535,21 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
  const dt=s.chronoActive?COMBAT_TUNING.chronoScale:1;s.worldTime+=dt;
  movePlayer(s,i,out);
  stepEnv(s,p.throwBuffer?{...i,aimX:p.throwX,aimY:p.throwY}:i,p.throwBuffer>0,dt,out);p.throwBuffer=0;
+ if(out.some(e=>e.type==='prop-throw'))learn(s,'throw',out);
+ if(s.room===2&&out.some(e=>e.type==='door-breach')){
+  for(const seed of reserveGuards(s.room))if(!s.guards.some(g=>g.id===seed.id))s.guards.push(seedGuard(seed));
+ }
  swing(s,out);updatePanel(s,!!i.interact,out);updateCamera(s,dt,out);
  for(const g of s.guards){if(s.status!=='playing')break;updateGuard(s,g,dt,out)}
  if(s.status==='playing')for(const d of s.drones)updateDrone(s,d,dt,out);
- if(s.status==='playing')updateShots(s,dt,out);if(s.status==='playing'&&(pressed&8))interact(s,out);
+ if(s.status==='playing')updateShots(s,dt,out);
+ if(s.status==='playing'){
+  const table=s.room===3&&!s.filterSeen&&canExitCombat(s)?brokenFilter:null;
+  // Aiming for the visible crate allows E immediately. Crossing its far edge
+  // notices it automatically; never also pick up the hidden charm or open the gate.
+  if(table&&p.grounded&&near(p.y,table.y,2)&&p.x>=table.x+12)seeFilter(s,out);
+  else if(pressed&8)interact(s,out);
+ }
  p.dashTicks=Math.max(0,p.dashTicks-1);p.attackTicks=Math.max(0,p.attackTicks-1);return out;
 }
 

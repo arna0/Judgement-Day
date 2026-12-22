@@ -109,3 +109,19 @@ test('heart only repeats on game clock during Chrono; mute and pause suspend all
  assert.equal(c.nodes.filter(n=>n.started).length,engaged+4);
  audio.dispose();assert.equal(c.state,'closed');
 });
+
+test('rain and tape are separate optional noise loops, silent before gesture and actually stopped with the cassette',t=>{
+ const keep=Object.getOwnPropertyDescriptor(globalThis,'AudioContext');
+ Object.defineProperty(globalThis,'AudioContext',{configurable:true,writable:true,value:Context});
+ t.after(()=>{if(keep)Object.defineProperty(globalThis,'AudioContext',keep);else Reflect.deleteProperty(globalThis,'AudioContext')});
+ const audio=new ActOneAudio(),prior=Context.made.length;
+ audio.setAmbience({rain:.8,tape:.65,clockMs:0});assert.equal(Context.made.length,prior);
+ audio.unlock();const c=Context.made.at(-1)!;
+ const active=()=>c.nodes.filter(n=>n.started&&!n.stopped);
+ assert.equal(active().length,2);
+ audio.setAmbience({rain:.12,tape:.65,clockMs:120});assert.equal(active().length,2);
+ audio.setAmbience({rain:.12,tape:0,clockMs:420});assert.equal(active().length,1);
+ audio.setAmbience({rain:.12,tape:0,clockMs:420,paused:true});assert.equal(active().length,0);
+ audio.setAmbience({rain:.8,tape:.65,clockMs:1600});assert.equal(active().length,2);
+ audio.dispose();assert.equal(active().length,0);
+});

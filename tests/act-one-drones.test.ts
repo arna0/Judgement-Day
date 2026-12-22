@@ -70,6 +70,10 @@ test('force blade, quiet EMP from above and reflected pulse drop a drone without
   assert.equal(d.alert,'disabled');assert.equal(d.disabled,method);
   // Observe the crash from out of sight so alert is attributable to the crash, not Marat.
   p.x=43;p.y=184;p.vx=p.vy=0;p.grounded=true;
+  // This isolated test needs an ear near the crash (the new two-person shift
+  // normally works at the far end of this long room).
+  const listener=s.guards[0];listener.x=d.x+42;listener.left=d.x+24;listener.right=d.x+55;
+  listener.mode='patrol';listener.facing=1;listener.timer=120;listener.alert=0;
   let touchdown:CombatEvent|undefined;
   for(let t=0;t<100&&!touchdown;t++)touchdown=stepCombat(s,{}).find(v=>v.type==='drone-crash');
   assert.equal(touchdown?.method,method);
@@ -84,7 +88,7 @@ test('both chips can take down the switchboard drone by normal bridge traversal 
   const s=createCombat(chip);
   for(let t=0;t<1400&&s.room<2;t++){
    const x=s.player.x;
-   const e=stepCombat(s,{right:true,crouch:s.room===0&&x>116&&x<174,dash:s.room===1&&x>207&&x<215,interact:combatInteraction(s)==='exit'});
+   const e=stepCombat(s,{right:true,crouch:s.room===0&&x>116&&x<174,dash:s.room===1&&x>207&&x<215,interact:combatInteraction(s)==='exit'||s.room===0&&combatInteraction(s)==='open-door'});
    assert.notEqual(s.status,'slip');if(e.some(v=>v.type==='exit'))advanceCombatRoom(s);
   }
   assert.equal(s.room,2);const d=s.drones[0];let tookDown=false;

@@ -172,7 +172,7 @@ function rain(c:Pen,cam:number,t:number){
  for(let i=0;i<8;i++){const n=rnd(i,168),age=mod(Math.floor(t)+i*11,36);if(age>10)continue;const x=Math.floor(mod(n+Math.floor(t/36)*17-cam,414))-12,y=186+(n>>>8)%13;
   r(c,'#47566b',x-1-Math.floor(age/4),y,2,1);if(age>2)r(c,'#3a4558',x+Math.floor(age/4),y,2,1);if(age<3)r(c,'#667184',x,y-2,1,1);}
 }
-export function paintActOneStreet(c:Pen,camera:number,tick:number,reduce:boolean,afterStorm:boolean|number=false){
+export function paintActOneStreet(c:Pen,camera:number,tick:number,reduce:boolean,afterStorm:boolean|number=false,doorReady=false){
  const cam=Math.round(clamp(camera,0,nearW-W)),t=reduce?0:Math.floor(tick),heat=clamp(typeof afterStorm==='number'?afterStorm:afterStorm?1:0,0,1);
  c.save();c.imageSmoothingEnabled=false;
  staticStrip(c,'a1-sky-v1',616,H,Math.round(cam*.19),skyline);staticStrip(c,'a1-blocks-v1',928,H,Math.round(cam*.49),buildings);commuters(c,cam,t,reduce);
@@ -180,21 +180,30 @@ export function paintActOneStreet(c:Pen,camera:number,tick:number,reduce:boolean
  staticStrip(c,'a1-street-v1',nearW,H,cam,streetPlate);
  // Low-intensity animations are tightly restricted to the actual material that emits the light.
  c.save();c.translate(-cam,0);
- if(!reduce){const phase=mod(t,470);if(phase>=342&&phase<369){const a=Math.sin((phase-342)*Math.PI/27);c.save();c.globalAlpha=a*.64;kioskLetter(c,5,'#794768');c.restore();}if(cam<207){r(c,'#416c73',156,128+mod(Math.floor(t/10),12),9,1);}if(cam+384>462&&cam<480)steam(c,472,146,t,4);if(cam+384>640&&cam<656)steam(c,656,136,t*.6,3);}
+ if(cam+W>=1034&&cam<=1045){
+  // Lock state is present on the object even with the world prompt hidden.
+  r(c,doorReady?'#a7d9b6':'#a66c73',1037,140,4,3);
+  r(c,'#202c3d',1036,150,6,3);r(c,'#8f9b99',1037,151,4,1);
+  if(doorReady)glow(c,'#6abca1',1039,142,6,5,.22);
+ }
+ if(!reduce){const phase=mod(t,240);if(phase>=213&&phase<231&&cam+W>697&&cam<711){
+  const off=phase<221||phase>=225; c.save();c.globalAlpha=off?.9:.46;kioskLetter(c,7,'#59344f');c.restore();
+  if(phase===213||phase===214||phase===225){r(c,'#9bc9d2',708,99,1,2);r(c,'#719da9',710,102,2,1);glow(c,'#68a5c5',708,99,6,5,.25);}
+ }if(cam<207){r(c,'#416c73',156,128+mod(Math.floor(t/10),12),9,1);}if(cam+384>462&&cam<480)steam(c,472,146,t,4);if(cam+384>640&&cam<656)steam(c,656,136,t*.6,3);}
  if(heat>0&&cam+W>873){c.save();c.globalAlpha=heat;for(const x of [876,901,926]){r(c,'#885240',x+1,114,16,19);r(c,'#df8e56',x+2,120,14,13);r(c,'#f4b570',x+3,128,12,5);r(c,'#31303a',x+8,113,2,22);r(c,'#38323a',x,124,18,2);glow(c,'#f19043',x+8,126,23,18,.28);}c.restore();}
  c.restore();
  wetBounce(c,48,cam,187,27,'#ae8463',t,5);wetBounce(c,167,cam,190,19,'#599b9b',t,2);wetBounce(c,666,cam,185,68,'#b96496',t,50);wetBounce(c,797,cam,188,17,'#678fa5',t,10);
  if(heat>.01){c.save();c.globalAlpha=heat;for(const x of [885,910,935])wetBounce(c,x,cam,187,23,'#cf8763',t,31);c.restore();}
  if(!reduce)rain(c,cam,t);c.restore();
 }
-/** Quiet tape leader behind the four typewritten cards. The center is deliberately blank for captions. */
-export function paintActOnePrologue(c:Pen,beat:number,tick:number,reduce:boolean){
+/**
+ * A black tape leader, with a few almost-black oxide flecks. The actual
+ * typewritten cards are overlaid by the client; no premature REC or title.
+ */
+export function paintActOnePrologue(c:Pen,_beat:number,tick:number,reduce:boolean){
  c.save();c.imageSmoothingEnabled=false;r(c,'#050508',0,0,W,H);
- const stage=Math.round(clamp(beat,0,3)),t=reduce?0:Math.floor(tick);
- // Alignment marks, a strip of grease-pencil tally marks, one tiny REC pilot. No page chrome.
- for(const x of [18,361]){r(c,'#211e2a',x,30,5,1);r(c,'#211e2a',x,181,5,1);}r(c,'#292430',18,30,1,3);r(c,'#292430',365,179,1,3);
- r(c,'#151624',21,168,342,1);for(let j=0;j<4;j++){r(c,j<=stage?'#705263':'#302938',24+j*11,173,7,1);}r(c,'#33242e',331,171,2,2);
- const on=reduce||mod(t,96)<61;r(c,on?'#9e555f':'#542f39',332,171,2,2);label(c,'TAPE 01',337,170,'#554651');
- if(!reduce){const head=mod(Math.floor(t/2),390);if(head<78)r(c,'#181622',21+head,167,12,1);}
+ if(!reduce){const phase=Math.floor(tick/7);for(let i=0;i<42;i++){
+  const n=rnd(i,phase+71);r(c,i%4?'#090a10':'#0c0d14',n%W,(n>>>12)%H,1+(n%5===0?1:0),1);
+ }if(phase%43===17){const n=rnd(phase,19);r(c,'#0e1018',n%258,(n>>>10)%H,7+n%24,1);}}
  c.restore();
 }

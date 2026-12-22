@@ -86,10 +86,11 @@ function rewind(c:Brush,age:number,base:number,reduce:boolean) {
     rect(c,'#ceb2bd',a*.14,0,cut1,W,1);tracking(c,a,phase,16);
   }
 }
-// Melted plastic rabbit: one intact ear, the other tied on with its blue thread.
-const CHARM=['.mmm...........','m...m..........','m...m...ba.....','.mmm..c.br.....','...a.cc.br..b..','....c.bcbr.br..','......brrrbbr..','.....brrrrrrb..','....brrrdrdrrb.','....brmrrddrrb.','.....brrrmrdb..','.....brrdddb...','.....bdddb.....','....bbbb.bb....'];
+// A key-ring at one corner of a melted red tag. The object's old outline
+// has been lost: no animal face, label or identifying name survives.
+const CHARM=['..mmm..........','.m...m.........','.m...m.........','..mmm.c..bbbb..','....accbrrrahb.','.....abrrrahrrb','......brmrrrrrb','......brrrrrrdb','......brrrdrdb.','.......brrddb..','.......bddb.b..','........bb.....'];
 const PACK=['....aaa......','...a...a.....','...a...a.....','..brrrrrb....','.brrrrrrrb...','.brrrddrrb...','abrrrrrrrba..','abdbbbddrba..','abdrddrdrba..','abdrddrdrba..','.bdbbbddrb...','..bbbbbbb....'];
-const MEMORY_INK:Readonly<Record<string,string>>={m:'#c1b2b2',a:'#b59075',b:'#a583a3',r:'#ac5669',d:'#482c49',c:'#72a3b1'};
+const MEMORY_INK:Readonly<Record<string,string>>={m:'#c1b2b2',a:'#b59075',b:'#a583a3',r:'#ac5669',d:'#4d3749',c:'#72a3b1',h:'#ce7e79'};
 function memory(c:Brush,o:ActOneFxOptions,age:number,base:number,reduce:boolean){
   const e=pulse(age,reduce?360:200,1350,ACT_ONE_FX_MS.memory)*base;
   if(e<=.001)return;
@@ -266,7 +267,7 @@ type Source = AudioBufferSourceNode|OscillatorNode;
 type RunningVoice = {source:Source; envelope:GainNode; tone?:BiquadFilterNode};
 const MASTER=.32;
 type BedMotor={wave:OscillatorNode;gain:GainNode;step:number};
-export type ActOneAmbience={lamp?:boolean;drone?:number;paused?:boolean;clockMs?:number};
+export type ActOneAmbience={lamp?:boolean;drone?:number;rain?:number;tape?:number;paused?:boolean;clockMs?:number};
 const BEDS={lamp:{type:'triangle',hz:51,volume:.048},drone:{type:'sine',hz:104,volume:.092},synapse:{type:'triangle',hz:91,volume:.050}} as const;
 const audioFinite=(v:number)=>Number.isFinite(v)?clamp01(v):0;
 /** Entirely local synthesized cassette foley. No fetch, no ambient autoplay and no effect on gameplay. */
@@ -282,7 +283,8 @@ export class ActOneAudio {
   private paused=false;
   private sceneClock=0;
   private nextBeat=0;
-  private levels={lamp:0,drone:0,synapse:0};
+  private levels={lamp:0,drone:0,synapse:0,rain:0,tape:0};
+  private textureBeds:Partial<Record<'rain'|'tape',{source:AudioBufferSourceNode;tone:BiquadFilterNode;gain:GainNode;level:number}>>={};
   private beds:Partial<Record<keyof typeof BEDS,BedMotor>>={};
   private opening:Promise<void>|null=null;
   private queued:{cue:ActOneFxCue;at:number}|null=null;
@@ -341,6 +343,7 @@ export class ActOneAudio {
     }
     if(Number.isFinite(o.clockMs)){if(o.clockMs!<this.sceneClock)this.nextBeat=o.clockMs!;this.sceneClock=o.clockMs!;}
     this.levels.lamp=o.lamp?1:0;this.levels.drone=audioFinite(o.drone??0);
+    this.levels.rain=audioFinite(o.rain??0);this.levels.tape=audioFinite(o.tape??0);
     this.updateBeds();this.heart();
   }
   private heart():void{
@@ -374,6 +377,23 @@ export class ActOneAudio {
         }
       }catch{/* not every browser exposes steady oscillators */}
     }
+    // Material textures use the same locally seeded noise buffer, but very
+    // different frequency bands. Both sources are silent until a gesture,
+    // and cease immediately on the physical STOP, mute, pause or disposal.
+    for(const key of ['rain','tape'] as const){
+      const level=enabled?Math.round(this.levels[key]*32)/32:0,old=this.textureBeds[key];
+      try{
+        if(!level){if(old){old.source.stop();old.source.disconnect();old.tone.disconnect();old.gain.disconnect();delete this.textureBeds[key];}continue;}
+        const volume=key==='rain'?.125:.037;
+        if(old){if(old.level!==level){old.gain.gain.setTargetAtTime(level*volume,c.currentTime,.1);old.level=level;}continue;}
+        const source=c.createBufferSource(),tone=c.createBiquadFilter(),gain=c.createGain();
+        source.buffer=this.bed();source.loop=true;
+        tone.type=key==='rain'?'lowpass':'highpass';tone.frequency.value=key==='rain'?1520:2370;tone.Q.value=key==='rain'?.55:.66;
+        gain.gain.value=0;gain.gain.setTargetAtTime(level*volume,c.currentTime,.08);
+        source.connect(tone);tone.connect(gain);gain.connect(mix);source.start();this.textureBeds[key]={source,tone,gain,level};
+      }catch{/* absent or interrupted output never blocks the reel */}
+    }
+
   }
   private remix():void{
     if(!this.context||!this.mix||!this.master)return;
@@ -435,8 +455,13 @@ export class ActOneAudio {
         case 'stop':this.sound(0,.057,.20,690,265,'noise',.004);this.sound(.047,.135,.18,126,71,'triangle');break;
         case 'rewind':this.sound(0,.78,.18,2300,380,'noise',.11);this.sound(.018,.57,.073,405,782,'triangle',.04);
           this.sound(.36,.47,.067,740,152,'sine',.07);break;
-        case 'memory':this.sound(0,1.53,.13,340,228,'noise',.24);this.sound(.16,1.14,.064,421,408,'sine',.14);
-          this.sound(.42,1.22,.054,625,603,'sine',.17);break;
+        case 'memory':
+          // Distant two-note, breathy recollection (not a literal child's
+          // recording), severed by a single descending alarm beyond the wall.
+          this.sound(0,1.55,.084,330,215,'noise',.20);
+          this.sound(.16,.14,.070,533,617,'triangle',.05);this.sound(.33,.18,.060,653,547,'triangle',.05);
+          this.sound(.63,.12,.038,478,553,'sine',.04);this.sound(.84,1.06,.061,688,532,'sine',.15);
+          this.sound(.85,1.07,.038,693,539,'sine',.17);break;
         case 'blast':this.sound(0,1.17,.31,410,95,'noise',.073);this.sound(.027,1.23,.27,103,36,'sine',.061);
           this.sound(.27,.73,.060,1250,450,'noise',.11);break;
         case 'chrono-on':
@@ -488,7 +513,8 @@ export class ActOneAudio {
   dispose():void{
     this.silence();
     for(const q of Object.values(this.beds))try{q.wave.stop();q.wave.disconnect();q.gain.disconnect();}catch{/* closed context */}
-    this.beds={};this.armed=false;this.opening=null;this.queued=null;this.noise=null;
+    for(const q of Object.values(this.textureBeds))try{q.source.stop();q.source.disconnect();q.tone.disconnect();q.gain.disconnect();}catch{/* closed context */}
+    this.textureBeds={};this.beds={};this.armed=false;this.opening=null;this.queued=null;this.noise=null;
     for(const node of [this.mix,this.master]){try{node?.disconnect()}catch{/* no audio device */}}
     const c=this.context;this.context=null;this.mix=null;this.master=null;
     try{if(c&&c.state!=='closed')void c.close().catch(()=>{});}catch{/* no device */}

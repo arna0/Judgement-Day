@@ -1,5 +1,5 @@
 export const CUT_SHOTS=['wide_room','closeup_tape','closeup_hands','closeup_eye','insert_evidence','ptsd_flash'] as const;
-export const CUT_ACTIONS=['lean_forward','slam_table','rub_temple','look_away','remove_glasses','flip_page','lean_back','write_note'] as const;
+export const CUT_ACTIONS=['lean_forward','slam_table','rub_temple','look_away','remove_glasses','flip_page','lean_back','write_note','head_down','scanner_fault','adjust_glasses','close_folder','press_stop','look_at_folder'] as const;
 export type CutShot=typeof CUT_SHOTS[number];
 export type CutAction=typeof CUT_ACTIONS[number];
 export type CutFlash='fire'|'backpack'|'negative';

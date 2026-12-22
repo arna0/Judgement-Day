@@ -5,6 +5,7 @@
  * Without it, reach Щитовая by playing the preceding story and rooms from a fresh save.
  */
 import assert from 'node:assert/strict';
+import {installFilterRoom} from './filter-room-fixture.mjs';
 import {chromium} from 'playwright-core';
 import {mkdtemp,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -24,7 +25,6 @@ const tmp=movie?await mkdtemp(join(tmpdir(),'jd-combat-film-')):null;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM||'/tmp/chromium',args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
 const labels={quiet:'ТИХИЙ ШАГ',force:'БЕРСЕРК-М2'};
 const get=p=>p.evaluate(()=>window.judgementCassette);
-const KEY='judgement-day:cassette-1:v1';
 const seen=(state,type,id)=>state.events.findLast(e=>e.type===type&&(!id||e.id===id));
 class Run{
  constructor(p,cdp,chip){this.p=p;this.cdp=cdp;this.chip=chip;this.t=0;this.first=null;this.n=0;this.trace={};this.keys=new Set();this.mouse=new Set()}
@@ -70,20 +70,22 @@ class Run{
 async function introAndFirstRooms(m){
  const p=m.p;await m.press('Enter');await m.dialogue('interrupt');await m.press('Digit2');await m.dialogue('implant');await m.press(m.chip==='quiet'?'Digit1':'Digit2');
  await m.walkUntil(s=>s.chapter==='street'&&s.x>=669,'Ada');await m.press('KeyE');
- for(let i=0;i<8&&!await p.locator('#a1-choice-promise').count();i++)await m.press('Enter');
+ for(let i=0;i<24&&!await p.locator('#a1-choice-promise').count();i++)await m.press('Enter');
  await m.press('Digit2');await m.dialogue('street');assert((await get(p)).ada);
  await m.walkUntil(s=>s.x>=1004,'service door');await m.press('KeyE');await m.wait(s=>s.chapter==='heat',210,6,'enter heat');
  const street=(await get(p));assert.equal(street.combat.room,0);
  await m.walkUntil(s=>s.combat.player.x>=129,'crate');await m.key('KeyS',true);await m.key('KeyD',true);
+ await m.wait(s=>combatInteraction(s.combat)==='open-door',240,2,'first shutter on the floor');
+ await m.press('KeyE');assert.equal((await get(p)).combat.env.doors[0].state,'open');
  await m.wait(s=>s.combat.player.x>=274&&s.combat.stealthPass,340,4,'first hidden approach');
  await m.key('KeyS',false);await m.wait(s=>combatInteraction(s.combat)==='exit',300,2,'first door');await m.key('KeyD',false);await m.press('KeyE');
  assert.equal((await get(p)).combat.room,1,'surveillance');
  await m.walkUntil(s=>combatInteraction(s.combat)==='hack','panel one');await m.key('KeyE',true);await m.wait(s=>s.combat.panel.disabled,80,2,'disable security');await m.key('KeyE',false);
  await m.key('KeyD',true);
  await m.wait(s=>s.combat.player.x>=395,400,4,'watch floor');
- // Move past the melee sentry without a mandatory takedown.
- await m.wait(s=>Math.abs(s.combat.guards[0].x-s.combat.player.x)<45,120,1,'watch guard');
- await m.press('ShiftLeft');
+ // A lone marksman works the upper gantry; cross below his station.
+ assert.deepEqual((await get(p)).combat.guards.map(g=>g.kind),['marksman']);
+ await m.press('KeyQ');
  await m.wait(s=>combatInteraction(s.combat)==='exit',500,3,'watch exit');await m.key('KeyD',false);await m.press('KeyE');
  assert.equal((await get(p)).combat.room,2,'reached the authored relay');
 }
@@ -119,14 +121,14 @@ async function chain(m){
  await m.key('KeyD',true);
  s=await m.wait(s=>{const h=s.combat.guards.find(g=>g.id==='relay-shield');return h&&h.facing===-1&&h.x-s.combat.player.x<57},180,1,'approach shield');
  const h=s.combat.guards.find(g=>g.id==='relay-shield');assert((s.combat.player.x-h.x)*h.facing>0);
- await m.press('ShiftLeft');
+ await m.press('KeyQ');
  s=await m.wait(s=>{const h=s.combat.guards.find(g=>g.id==='relay-shield');return s.combat.player.dashTicks>0&&(s.combat.player.x-h.x)*h.facing<=-5},20,1,'slide behind shield');
  await m.mark('slide',s);await m.button('right',false);
  assert.equal(s.stat.retries,before.retries);assert.equal(s.chapter,'heat');
  // Use the bottle from the beginning on the rear of the same shield. Open the
  // steam valve, then remain in its real line-of-sight cover for the last beat.
  await m.wait(s=>s.combat.player.x>=362,35,1,'reach relief valve');await m.key('KeyD',false);
- const rear=(await get(p)).combat.guards.find(g=>g.id==='relay-shield');await m.aim(rear.x,rear.y-22);await m.press('KeyQ');
+ const rear=(await get(p)).combat.guards.find(g=>g.id==='relay-shield');await m.aim(rear.x,rear.y-22);await m.press('KeyF');
  await m.wait(s=>seen(s,'prop-hit','relay-shield'),24,1,'rear bottle stagger');await m.aim(388,166);
  await m.button('left',true);await m.raf(1);await m.button('left',false);
  const fog=await m.wait(s=>seen(s,'steam','steam-2'),30,1,'steam relief cover');await m.mark('fog',fog);
@@ -144,8 +146,7 @@ try{
   const u=new URL(url);
   if(fixture){
    const c=createCombat(chip);for(let i=0;i<2;i++){c.status='exit';advanceCombatRoom(c)}
-   const state={v:1,chip,chapter:'heat',streetX:1010,news:false,pack:false,ada:true,honesty:0,truth:false,combat:c,elapsed:0};
-   u.searchParams.delete('fresh');await p.addInitScript(([key,v])=>localStorage.setItem(key,v),[KEY,JSON.stringify(state)]);
+   u.searchParams.delete('fresh');await installFilterRoom(p,c);
   }
   await p.goto(u.href,{waitUntil:'load'});const m=new Run(p,await ctx.newCDPSession(p),chip);await m.raf(1);
   if(!fixture)await introAndFirstRooms(m);

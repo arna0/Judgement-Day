@@ -6,7 +6,7 @@ const ticks=(s:CombatState,n:number,i:Partial<CombatInput>={})=>Array.from({leng
 const tap=(s:CombatState,i:Partial<CombatInput>)=>{stepCombat(s,{});return stepCombat(s,i)};
 function next(s:CombatState){if(s.room===0&&!s.stealthPass&&s.guards.some(g=>g.mode!=='down')){s.player.x=138;stepCombat(s,{crouch:true})}s.player.x=COMBAT_ROOMS[s.room].exitX;s.player.y=COMBAT_ROOMS[s.room].floor;s.player.vy=0;tap(s,{interact:true});return advanceCombatRoom(s)}
 test('four staged rooms, independent mutable runs and deterministic 60 Hz input',()=>{
- assert.deepEqual(COMBAT_ROOMS.map(r=>r.guards.length),[1,2,3,1]);
+ assert.deepEqual(COMBAT_ROOMS.map(r=>r.guards.length),[1,1,2,1]);
  const a=createCombat('quiet'),b=createCombat('quiet');
  for(let i=0;i<110;i++){const input={right:true,crouch:i>68,jump:i===23,chrono:i>65};assert.deepEqual(stepCombat(a,input),stepCombat(b,input))}
  assert.deepEqual(a,b);a.guards[0].hp=0;assert.notEqual(b.guards[0].hp,0);
@@ -67,17 +67,17 @@ test('shield rejects front, accepts rear or overhead and accepts a frontal strik
   else{assert.ok(e.some(v=>v.kind==='plate'),way);assert.equal(g.hp,1);}
  }
 });
-function routeInputs(s:CombatState):Partial<CombatInput>{
+function routeInputs(s:CombatState,collect=true):Partial<CombatInput>{
  const i:Partial<CombatInput>={},p=s.player,g=s.guards[0],room=s.room;
  const movement=(dir:number)=>{if(dir>0)i.right=true;else if(dir<0)i.left=true};
  if(room<3){i.right=true;
   if(room===0){i.crouch=s.chip==='quiet'&&p.x>180&&p.x<275;const dx=(g.x-p.x)*p.facing;i.attack=dx>18&&dx<25&&g.mode!=='down';if(i.attack){i.aimX=g.x-p.x;i.aimY=(g.y-16)-(p.y-(p.crouched?9:16))}}
   if(room===1)i.dash=p.x>207&&p.x<215;
   if(room===2){i.jump=p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b);
-   if(!s.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true}
-  if(combatInteraction(s)==='exit')i.interact=true;
+   if(collect&&!s.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true}
+  if(combatInteraction(s)==='exit'||(room===0&&combatInteraction(s)==='open-door'))i.interact=true;
  }else if(g.mode==='down'){
-  i.right=true;if(!s.trial.charm&&Math.abs(p.x-630)<=23||Math.abs(p.x-COMBAT_ROOMS[room].exitX)<=26)i.interact=true;
+  i.right=true;if(collect&&!s.trial.charm&&Math.abs(p.x-630)<=23||Math.abs(p.x-COMBAT_ROOMS[room].exitX)<=26)i.interact=true;
  }else{
   const d=(p.x-g.x)*g.facing;
   if(g.mode==='windup'||g.mode==='recovery'&&!g.plateSpent){
@@ -90,13 +90,13 @@ function routeInputs(s:CombatState):Partial<CombatInput>{
  return i;
 }
 test('both complete routes including hidden evidence, separate boss exposures and final charm, using only ordinary controller input',()=>{
- for(const chip of ['quiet','force'] as const){const s=createCombat(chip);let plates=0;
+ for(const chip of ['quiet','force'] as const)for(const collect of [true,false]){const s=createCombat(chip);let plates=0,filters=0;
   for(let t=0;t<2200&&s.status!=='complete';t++){
    assert.notEqual(s.status,'slip',`ordinary route slipped (${chip})`);
-   if(s.status==='exit')advanceCombatRoom(s);else for(const e of stepCombat(s,routeInputs(s)))if(e.kind==='plate')plates++;
+   if(s.status==='exit')advanceCombatRoom(s);else for(const e of stepCombat(s,routeInputs(s,collect))){if(e.kind==='plate')plates++;if(e.type==='filter')filters++;}
   }
-  assert.equal(s.status,'complete');assert.equal(plates,1);assert.equal(s.cleared.length,4);
-  assert.deepEqual(combatTotals(s),{kills:chip==='force'?2:0,knockouts:chip==='quiet'?2:0,evidence:true,charm:true,slips:0});
+  assert.equal(s.status,'complete');assert.equal(plates,1);assert.equal(filters,1,'every route notices the broken filter exactly once');assert.equal(s.cleared.length,4);
+  assert.deepEqual(combatTotals(s),{kills:chip==='force'?2:0,knockouts:chip==='quiet'?2:0,evidence:collect,charm:collect,slips:0});
   assert.equal(advanceCombatRoom(s),false);assert.equal(s.cleared.length,4);
  }
 });
@@ -118,7 +118,7 @@ test('training gate asks for practical hiding or a valid hit, never forces a kil
 });
 
 test('Quiet Step suppresses hearing, not sight; sprinting armored footsteps raise suspicion behind a guard',()=>{
- for(const chip of ['quiet','force'] as const){const s=createCombat(chip);const p=s.player,g=s.guards[0];p.x=g.x-45;p.moveTicks=22;p.vx=2;
+ for(const chip of ['quiet','force'] as const){const s=createCombat(chip);const p=s.player,g=s.guards[0];s.env.doors[0].state='open';p.x=g.x-45;p.moveTicks=22;p.vx=2;
   for(let i=0;i<12;i++)stepCombat(s,{right:true});assert.equal(combatNoiseRadius(s)===0,chip==='quiet');
   assert.equal(g.alert>0,chip==='force');p.x=g.x+27;p.vx=0;stepCombat(s,{});assert.ok(g.alert>0);
  }
@@ -131,7 +131,7 @@ test('E on the last switchboard bridge safely descends before an independent E a
    const p=s.player;
    if(s.room===2&&p.grounded&&p.y===154&&p.x>=814)break;
    const jump=s.room===2&&p.grounded&&[[61,90],[132,153],[255,280],[430,456],[625,646]].some(([a,b])=>p.x>=a&&p.x<=b);
-   const e=stepCombat(s,{right:true,jump,crouch:s.room===0&&p.x>116&&p.x<174,dash:s.room===1&&p.x>207&&p.x<215,interact:s.room!==2&&combatInteraction(s)==='exit'});
+   const e=stepCombat(s,{right:true,jump,crouch:s.room===0&&p.x>116&&p.x<174,dash:s.room===1&&p.x>207&&p.x<215,interact:s.room!==2&&(combatInteraction(s)==='open-door'||combatInteraction(s)==='exit')});
    assert.notEqual(s.status,'slip');if(e.some(ev=>ev.type==='exit'))advanceCombatRoom(s);
   }
   assert.equal(s.room,2);assert.equal(s.player.y,154,'reach the final bridge by normal jump/walk input');assert.equal(combatInteraction(s),'descend');

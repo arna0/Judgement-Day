@@ -42,9 +42,60 @@
 @keyframes a1-heart{0%,58%,100%{box-shadow:none}15%{box-shadow:0 0 .7em #30d8f87a}31%{box-shadow:0 0 .26em #bd91f063}}
 @media(prefers-reduced-motion:reduce){.a1-charge.pulse{animation:none}}
 .a1-hand{position:absolute;top:17%;left:3%;padding:.25em .54em;background:#131a2cd9;border-left:2px solid #d0aa76;color:#ecd1a6;font-size:.76em}
-.expanded-cassette .game:not(.a1-in-combat) .a1-touch :is([data-job=throw],[data-job=attack],[data-job=chrono],[data-job=dash]){display:none}
+.expanded-cassette .game:not(.a1-in-combat) .a1-touch :is([data-job=throw],[data-job=attack],[data-job=chrono]){display:none}
 .a1-rewind .a1-dialog{left:22%;right:22%;bottom:13%;min-height:0;text-align:center;border-left:1px solid #877386}
 .a1-rewind .a1-dialog p{margin-bottom:.1em;min-height:0}
 .a1-paper details{font-size:.88em;margin:.65em 0}.a1-paper summary{cursor:pointer;text-decoration:underline}
 
 .a1-in-combat.a1-sighted #a1-screen{cursor:none}
+
+.a1-touch button small{display:block;font:700 .78em/1.05 monospace;color:#adccde}
+
+.a1-sr{position:absolute!important;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.a1-goal.a1-dim{opacity:.52}
+.a1-thought{position:absolute;left:4%;bottom:13%;max-width:66%;padding:.45em .7em;color:#d4e7e8;background:#080e19e8;border-left:2px solid #77a49f;line-height:1.32}
+.a1-thought span{display:block;font-size:.73em;color:#bfa893}.a1-thought p{margin:.17em 0 0}
+.a1-mark{position:absolute;top:29%;left:4%;transform:rotate(-3deg);background:#c9bba0;color:#4f3739;border:1px solid #50413b;padding:.35em .6em;font-size:.78em}
+.a1-caption .a1-film-skip{position:absolute;bottom:0;right:0;color:#a0999f;background:#11101977;border-color:transparent}
+.a1-caption .a1-leader{align-self:center;min-height:1.4em;letter-spacing:.12em;font-weight:bold;color:#d6d5ca}
+#a1-choices [data-tone=red]{color:#ffd9d8;border-color:#a85762;background:linear-gradient(to right,#59303e 0 var(--time,100%),#221d2a var(--time,100%) 100%)}
+#a1-choices [data-tone=red]:disabled{color:#967f88;border-color:#50424b;background:#211923;cursor:default}
+#a1-choices [data-tone=memory]{border-color:#646681}
+.a1-paper .a1-handwritten{color:#7f363c;font:italic 700 1.02em/1.34 Georgia,serif;padding:.44em .56em .44em 1.05em;border-left:2px solid #965557}
+.a1-paper button:disabled{color:#a49a94;background:#5d5660;border-color:#73696b;cursor:default}
+.a1-paper .a1-archive-link{font-size:.83em;background:#3f4346}
+.a1-glitch{color:#f3b6c0;text-shadow:1px 0 #334d64}
+@media(pointer:coarse){.a1-thought{bottom:24%}}
+
+.a1-tape .a1-stopped{color:#a7b3bc}
+.a1-mark[data-chip=force]{color:#822d37;border-color:#823541}
+.a1-mark[data-chip=quiet]{color:#434247}
+.a1-thought.a1-broadcast{width:51%;overflow:hidden}
+.a1-broadcast #a1-thought-kicker{width:100%;white-space:nowrap;overflow:hidden;color:#8cdbd1;font-size:.75em}
+.a1-broadcast #a1-thought-kicker::before{content:'ВЕСТНИК / ';font-weight:bold;color:#d2b398}
+@media(prefers-reduced-motion: reduce){.a1-broadcast #a1-thought-kicker{white-space:normal}}
+
+.a1-caption #a1-sound-start{position:absolute;bottom:0;left:0;font-size:.72em;background:#11101977;border-color:transparent;color:#a0999f}
+.a1-broadcast #a1-thought-kicker.a1-feed-rest{white-space:normal}
+.a1-paper.is-protocol{
+ inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:74%;max-height:85%;padding:1.35em 1.4em 1.6em 2.55em;
+ border-color:#594e51;background-color:#d9ceb1;background-image:linear-gradient(90deg,transparent 1.45em,#b880788a 1.45em,#b880788a calc(1.45em + 1px),transparent calc(1.45em + 1px)),repeating-linear-gradient(0deg,transparent 0 1.65em,#a89b821e 1.65em calc(1.65em + 1px));
+ box-shadow:.35em .38em #766e62, .48em .52em #3c3641,0 0 0 100vmax #040714bf;
+ animation:a1-file-in .22s ease-out;
+}
+.a1-paper.is-protocol::before{content:'';position:absolute;top:1.3em;left:.35em;width:.84em;height:.22em;border-block:1px solid #887c75;transform:rotate(-8deg)}
+.a1-paper.is-protocol .a1-paper-top{border-bottom:1px solid #979079;letter-spacing:.13em;padding-bottom:.49em;margin-bottom:.83em}
+.a1-paper.is-protocol h1{margin:.1em 0 .65em}.a1-paper.is-protocol .a1-stamp{margin:.5em 0 .8em;transform:rotate(-2deg);letter-spacing:.1em}
+.a1-paper.is-protocol .a1-handwritten{margin:1.1em 0 .9em;font-size:1.06em;font-weight:600;max-width:43em}
+.a1-paper.is-protocol #a1-paper-buttons{border-top:1px dashed #8b806e;padding-top:.73em;align-items:center;gap:.48em}
+.a1-paper.is-protocol #a1-paper-buttons button{color:#42383c;background:#c9c1aa;border:2px solid #706271;padding:.33em .57em;font-size:.80em}
+.a1-paper.is-protocol #a1-paper-buttons button:disabled{color:#766d6b;border-color:#a69786;background:transparent}
+.a1-paper.is-protocol #a1-paper-buttons button.a1-archive-link{color:#4c4c59;background:transparent;border:0;text-decoration:underline;text-underline-offset:.15em;font-size:.75em}
+@keyframes a1-file-in{from{transform:translate(-50%,-41%);opacity:.75}to{transform:translate(-50%,-50%);opacity:1}}
+@container (max-width: 480px){
+ .a1-paper.is-protocol{width:89%;max-height:91%;padding:.7em .85em .85em 1.92em}
+ .a1-dialog{left:2%;right:2%;bottom:2%}
+ .a1-dialog-text{padding:.28em .59em}
+ #a1-choices{gap:1px}#a1-choices button{min-height:19px;padding:.11em .38em}
+}
+@media(prefers-reduced-motion:reduce){.a1-paper.is-protocol{animation:none}}

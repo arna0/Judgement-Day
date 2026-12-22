@@ -1,209 +1,163 @@
-/**
- * Capture the actual offline player at 3× native pixels, via ordinary browser keys.
- * Usage: JD_HTML=... JD_OUTPUT=/tmp/jd-teaser CHROMIUM=... node --experimental-strip-types scripts/capture-act-one-teaser.mjs
- * JD_TEASER_EDIT=faces holds on the two-shot and uses one close-up before gameplay.
- * Assembly: python3 scripts/make-act-one-teaser.py /tmp/jd-teaser /path/to/teaser.mp4
- * No preview-server session, network access, seeded combat state or synthetic game frames.
+/** Genuine offline gameplay capture of Cassette I: Filter.
+ * JD_HTML=<standalone.html> JD_OUTPUT=<dir> CHROMIUM=<binary> node --experimental-strip-types scripts/capture-act-one-teaser.mjs
+ * Set JD_QUICK=1 to prove both routes without recording PNG/WAV. No seed, teleport,
+ * save injection, debug-action calls, or recording of the case verdict/family reveal.
  */
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
 import {chromium} from 'playwright-core';
-import {combatInteraction,stepCombat} from '../src/act-one-combat.ts';
-
-const src=resolve(process.env.JD_HTML||'dist/Judgement-Day-Cassette-I.html');
-const dest=resolve(process.env.JD_OUTPUT||'evidence/act-one-teaser');
-const location=new URL(pathToFileURL(src)); location.search='?test=expanded&fresh';
-const checkpoint='judgement-day:cassette-1:v1';
-const keys={left:'KeyA',right:'KeyD',jump:'KeyW',crouch:'KeyS',dash:'ShiftLeft',attack:'KeyJ',chrono:'KeyK',interact:'KeyE'};
-const sourceHash=createHash('sha256').update(await readFile(src)).digest('hex');
-await mkdir(dest,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined),headless:true,args:['--no-sandbox','--disable-gpu','--no-zygote']});
-const clips=[], rate=30, skip=process.env.JD_QUICK==='1', edit=process.env.JD_TEASER_EDIT==='faces'?'faces':'full';
-const get=(p)=>p.evaluate(()=>window.judgementCassette);
-
+import {combatInteraction,combatCameraX} from '../src/act-one-combat.ts';
 import {installCaptureClock} from './fixed-capture-clock.mjs';
-
-class Camera {
- constructor(p,cdp,take){this.p=p;this.cdp=cdp;this.take=take;this.tick=0;this.current=null;this.held=new Set();}
- async artwork(tag){
-  if(!this.current||this.current.tag!==tag){
-   const directory=String(clips.length+1).padStart(2,'0')+'-'+tag;
-   const c={tag,directory,first:this.tick/60-1/rate,frames:0,take:this.take,rate};
-   await mkdir(resolve(dest,directory),{recursive:true});clips.push(c);this.current=c;
-   console.log('Capture',tag,Math.round(this.tick/60*10)/10+' s');
+const source=resolve(process.env.JD_HTML||'dist/Judgement-Day-Cassette-I.html'),output=resolve(process.env.JD_OUTPUT||'evidence/filter-teaser');
+const u=pathToFileURL(source);u.search='?test=expanded&fresh';
+const sourceHash=createHash('sha256').update(await readFile(source)).digest('hex'),quick=process.env.JD_QUICK==='1';
+const keys={left:'KeyA',right:'KeyD',jump:'Space',crouch:'KeyS',attack:'KeyJ',interact:'KeyE',dash:'KeyQ',chrono:'ShiftLeft'};
+const clips=[],proof=[];let tail=null;await mkdir(output,{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined),args:['--no-sandbox','--disable-gpu','--no-zygote','--autoplay-policy=no-user-gesture-required']});
+const sleepFrames=(p,n)=>p.evaluate(n=>window.__teaserRAF(n),n);
+class Take{
+ constructor(p,cdp,id){this.p=p;this.cdp=cdp;this.id=id;this.t=0;this.held=new Set();this.rec=null;this.labels=[]}
+ sample(){return this.p.evaluate(()=>window.judgementCassette)}
+ arm(tag,n){this.labels.push(tag);this.rec={tag,end:this.t+n,clip:null};console.log('Shot',this.id,tag,this.t)}
+ cut(){this.rec=null}
+ async step(n=1){
+  for(let left=n;left>0;){
+   const r=this.rec;let k=r?Math.min(left,r.end-this.t,2-this.t%2):left;
+   if(k<=0){this.cut();continue}
+   left-=k;this.t+=k;await sleepFrames(this.p,k);
+   if(r&&this.t%2===0&&!quick){
+    if(!r.clip){
+     const name=String(clips.length+1).padStart(2,'0')+'-'+r.tag;
+     r.clip={tag:r.tag,directory:name,take:this.id,first:this.t/60-1/30,frames:0};clips.push(r.clip);await mkdir(resolve(output,name),{recursive:true});
+    }
+    const cap=await this.cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false,optimizeForSpeed:true});
+    await writeFile(resolve(output,r.clip.directory,String(r.clip.frames++).padStart(5,'0')+'.png'),Buffer.from(cap.data,'base64'));
+   }if(r&&this.t>=r.end)this.cut();
   }
-  const c=this.current,cap=await this.cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false,optimizeForSpeed:true});
-  await writeFile(resolve(dest,c.directory,String(c.frames++).padStart(5,'0')+'.png'),Buffer.from(cap.data,'base64'));
  }
- async step(n,tag){
-  if(!tag||skip||tag!==this.current?.tag){
-   if(!tag||skip)this.current=null;
-  }
-  if(!tag||skip){this.tick+=n;await this.p.evaluate(n=>window.__teaserRAF(n),n);return}
-  for(let i=0;i<n;){
-   const a=Math.min(n-i,2-this.tick%2);i+=a;this.tick+=a;
-   await this.p.evaluate(n=>window.__teaserRAF(n),a);
-   if(this.tick%2===0)await this.artwork(tag);
-  }
- }
- async press(code,n=2,tag){await this.p.keyboard.press(code);await this.step(n,tag);}
- async input(bits){
-  for(const k of Object.keys(keys))if(this.held.has(k)&&!bits[k]){await this.p.keyboard.up(keys[k]);this.held.delete(k)}
-  for(const k of Object.keys(keys))if(!this.held.has(k)&&bits[k]){await this.p.keyboard.down(keys[k]);this.held.add(k)}
- }
- async sample(){return get(this.p);}
- async until(test,options={}){
-  const {max=340,stride=3,tag}=options;
-  for(let j=0;j<max;j+=stride){
-   const s=await this.sample();if(test(s))return s;await this.step(stride,tag);
-  }
-  const s=await this.sample();throw Error('Expected stage not reached: '+JSON.stringify({chapter:s?.chapter,age:s?.age,x:s?.x,room:s?.combat?.room,p:s?.combat?.player,guards:s?.combat?.guards?.map(g=>g.mode)}));
- }
- async audio(){
-  if(skip)return;
-  const base64=await this.p.evaluate(()=>window.__teaserSound());
-  await writeFile(resolve(dest,this.take+'.wav'),Buffer.from(base64,'base64'));
- }
+ async ctrl(bits={}){for(const k in keys)if(this.held.has(k)&&!bits[k]){await this.p.keyboard.up(keys[k]);this.held.delete(k)}
+  for(const k in keys)if(!this.held.has(k)&&bits[k]){await this.p.keyboard.down(keys[k]);this.held.add(k)}}
+ async key(k,n=1){await this.p.keyboard.down(k);await this.step(1);await this.p.keyboard.up(k);if(n>1)await this.step(n-1)}
+ async wait(fn,tag,max=700,stride=2){for(let i=0;i<=max;i+=stride){const s=await this.sample();if(fn(s))return s;if(i<max)await this.step(Math.min(stride,max-i))}
+  const s=await this.sample();throw Error(tag+' '+JSON.stringify({chapter:s.chapter,shot:s.shot,age:s.age,x:s.combat?.player.x??s.x,y:s.combat?.player.y,room:s.combat?.room,r:s.combat?.status,events:s.events?.slice(-5)}))}
+ async seekChoice(selector){for(let i=0;i<35;i++){if(await this.p.locator(selector).count())return;assert.equal((await this.sample()).chapter,'talk');await this.key('Enter',2)}throw Error('Ada choices never appeared')}
+ async msg(fn,tag){for(let i=0;i<=45;i++){const s=await this.sample(),line=await this.p.locator('#a1-line').textContent();if(fn(s,line??''))return s;
+  if(!['intro','talk','review'].includes(s.chapter)||await this.p.locator('#a1-choices button').count())throw Error('Unexpected choice/scene before '+tag+': '+[s.chapter,line]);
+  await this.key('Enter',2);}throw Error('No dialogue '+tag)}
+ async walk(fn,tag,stride=3){await this.ctrl({right:true});const x=await this.wait(fn,tag,900,stride);await this.ctrl();return x}
+ async aim(x,y){const s=await this.sample(),c=s.combat,b=await this.p.locator('#a1-screen').boundingBox();
+  await this.p.mouse.move(b.x+(x-combatCameraX(c))*b.width/384,b.y+y*b.height/216)}
+ async click(){await this.p.mouse.down();await this.step(1);await this.p.mouse.up()}
+ async audio(){if(quick)return;const data=await this.p.evaluate(()=>window.__teaserSound());await writeFile(resolve(output,this.id+'.wav'),Buffer.from(data,'base64'))}
 }
-async function make(take,savedBytes){
- const ctx=await browser.newContext({viewport:{width:1152,height:648},deviceScaleFactor:1,offline:true,reducedMotion:'no-preference'});
- const p=await ctx.newPage(),errors=[];
- p.on('pageerror',e=>errors.push(e.message));
- await p.addInitScript(installCaptureClock);
- if(savedBytes)await p.addInitScript(([key,raw])=>localStorage.setItem(key,raw),[checkpoint,savedBytes]);
- const u=new URL(location);if(savedBytes)u.searchParams.delete('fresh');
- await p.goto(u.href,{waitUntil:'load'});const cdp=await ctx.newCDPSession(p);
- const cam=new Camera(p,cdp,take);assert.ok(await cam.sample(),errors.join('; '));
- return {ctx,p,cam,errors};
+async function intro(m,film,chip){
+ // A harmless physical key opens the authored audio graph without skipping any title.
+ await m.p.keyboard.down('ControlLeft');await m.p.keyboard.up('ControlLeft');
+ if(film){m.arm('archive',175);await m.step(175)}else await m.step(2);
+ await m.key('Enter',2);await m.msg(s=>s.chapter==='intro'&&s.shot==='closeup_tape','first REC');
+ if(film){m.arm('tape',104);await m.step(104);await m.msg(s=>s.shot==='wide_room','two shot');m.arm('wide',116);await m.step(116);
+  await m.msg(s=>s.shot==='closeup_eye','Marat eye');m.arm('eye',154);await m.step(154)}
+ await m.msg(s=>s.chapter==='interrupt','opening objection');await m.key('Digit2',2);
+ await m.msg(s=>s.chapter==='implant','medical form');
+ if(film){m.arm('medical',60);await m.step(60)}
+ await m.key(chip==='quiet'?'Digit1':'Digit2',2);await m.wait(s=>s.chapter==='street','street',250,2);
+ if(film){await m.walk(s=>s.x>=80,'start lamp');m.arm('street',130);await m.walk(s=>s.x>=380,'rain wide');await m.walk(s=>s.x>=525,'kiosk passage');m.arm('kiosk',84)}
+ await m.walk(s=>s.x>=669,'Ada kiosk');m.cut();await m.key('KeyE',2);await m.wait(s=>s.chapter==='talk','Ada talk',40,1);
+ if(film){m.arm('ada-in',78);await m.step(78);await m.msg((s,text)=>text.includes('Мне нужен фильтр'),'explicit objective');m.arm('ada-need',133);await m.step(133)}
+ await m.seekChoice('#a1-choice-promise');await m.key('Digit2',2);await m.msg(s=>s.chapter==='street','get keycard');
+ await m.walk(s=>s.x>=1006,'service door');await m.key('KeyE',2);assert.equal((await m.sample()).chapter,'door');
+ if(film){await m.step(18);m.arm('threshold',148);await m.step(148)}
+ await m.wait(s=>s.chapter==='heat','armory entrance',250,2);assert.equal((await m.sample()).combat.room,0);
 }
-const open=(v,name)=>assert.equal(v.chapter,name,JSON.stringify([v?.chapter,v?.age,v?.combat?.room]));
-function choose(c){
- const p=c.player,g=c.guards[0],i={},dir=d=>d>0?{right:true}:{left:true};
- if(c.room<3){
-  i.right=true;
-  if(c.room===0){if(p.x>180&&p.x<275)i.crouch=true;const d=(g.x-p.x)*p.facing;if(d>18&&d<25&&g.mode!=='down')i.attack=true;}
-  if(c.room===1&&p.x>207&&p.x<215)i.dash=true;
-  if(c.room===2){
-   if(p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b))i.jump=true;
-   if(!c.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true;
-  }
-  if(combatInteraction(c)==='exit')i.interact=true;
- }else if(g.mode==='down'){
-  i.right=true;if(combatInteraction(c)==='exit')i.interact=true; // never collect or reveal the family memento
- }else{
-  const d=(p.x-g.x)*g.facing;
-  if(g.mode==='windup'||(g.mode==='recovery'&&!g.plateSpent)){
-   if(d> -16){Object.assign(i,dir(-g.facing));if(d>=-3&&d<=34&&!p.dashCooldown)i.dash=true;}
-   else if(d< -21||p.facing!==g.facing)Object.assign(i,dir(g.facing));
-   else if(g.mode==='recovery')i.attack=true;
-   if(c.charge>3&&d>-15&&g.timer<18&&g.mode==='windup')i.chrono=true;
-  }else if(g.mode==='recovery'&&g.plateSpent){
-   if(d< -23)Object.assign(i,dir(g.facing));else if(d>-14)Object.assign(i,dir(-g.facing));
-  }else if(Math.abs(p.x-g.x)>48)Object.assign(i,dir(Math.sign(g.x-p.x)));
- }
+async function floor0(m,film){
+ await m.walk(s=>s.combat.player.x>=130,'room 0 cover');
+ await m.ctrl({right:true,crouch:true});await m.wait(s=>s.combat.player.x>=168&&s.combat.stealthPass,'quiet entrance',160,2);
+ if(film)m.arm('airlock',106);
+ await m.ctrl({right:true});await m.wait(s=>s.combat.player.x>=191,'room 0 partition',75,1);
+ await m.aim(219,166);await m.click();
+ await m.wait(s=>s.combat.env.doors.some(d=>d.state!=='closed'),'first door airborne',22,1);
+ await m.wait(s=>combatInteraction(s.combat)==='exit','legal airlock exit',480,2);await m.ctrl();await m.key('KeyE',2);
+ assert.equal((await m.sample()).combat.room,1);
+}
+async function floor1(m,film){
+ // Take the lower route with the ceiling drone still live and its scan visible.
+ await m.walk(s=>s.combat.player.x>=194,'approach scanner',2);
+ if(film)m.arm('watch',109);
+ await m.ctrl({right:true,chrono:true});await m.wait(s=>s.combat.player.x>=210,'camera',80,1);await m.key('KeyQ',2);
+ await m.wait(s=>s.combat.player.x>=348,'past sight line',140,2);await m.ctrl({right:true});
+ await m.wait(s=>combatInteraction(s.combat)==='exit','watch exit',550,2);await m.ctrl();await m.key('KeyE',2);
+ assert.equal((await m.sample()).combat.room,2);
+}
+async function cutPanel(m){
+ await m.walk(s=>combatInteraction(s.combat)==='hack','control cabinet',2);await m.ctrl({interact:true});
+ await m.wait(s=>s.combat.panel.disabled,'disable surveillance',80,1);await m.ctrl();await m.step(1);
+}
+async function upper(m){
+ await cutPanel(m);await m.ctrl({left:true});await m.wait(s=>s.combat.player.x<43,'jump approach',160,2);await m.ctrl();await m.step(2);
+ let filmed=false;
+ for(let i=0;i<950;i++){
+  const s=await m.sample(),c=s.combat,p=c.player;if(c.room===3){await m.ctrl();assert(filmed);return}
+  assert.equal(s.chapter,'heat','upper-route footage is from a surviving player, not a reset');
+  if(p.x>290&&p.y<150&&!filmed){m.arm('catwalk',114);filmed=true}
+  const action=combatInteraction(c),jump=p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b);
+  await m.ctrl({right:true,jump,interact:(action==='descend'||action==='exit')&&!(c.held&8)});await m.step(1);
+ }throw Error('upper route did not reach boiler');
+}
+function bossInput(c){
+ const p=c.player,g=c.guards.find(g=>g.kind==='warden'),dir=d=>d>0?{right:true}:{left:true};if(!g)throw Error('Missing boiler warden');
+ const i={};if(g.mode==='down'){const a=combatInteraction(c);i.right=true;i.interact=(a==='filter'||a==='exit')&&!(c.held&8);return i}
+ const d=(p.x-g.x)*g.facing;
+ if(g.mode==='windup'||g.mode==='recovery'&&!g.plateSpent){
+  if(d>-16){Object.assign(i,dir(-g.facing));if(d>=-3&&d<=34&&!p.dashCooldown)i.dash=true}
+  else if(d< -21||p.facing!==g.facing)Object.assign(i,dir(g.facing));else if(g.mode==='recovery')i.attack=true;
+  if(c.charge>3&&d>-15&&g.timer<18&&g.mode==='windup')i.chrono=true;
+ }else if(g.mode==='recovery'&&g.plateSpent){if(d< -23)Object.assign(i,dir(g.facing));else if(d>-14)Object.assign(i,dir(-g.facing))}
+ else if(Math.abs(p.x-g.x)>48)Object.assign(i,dir(Math.sign(g.x-p.x)));
  return i;
 }
-const same=(a,b)=>Object.keys(keys).every(k=>!!a[k]===!!b[k]);
-
-async function shootStory(){
- const k=await make('a1-live'),m=k.cam,p=k.p;
- let earned=null,wardenStart=null,logSeen=false;
- try{
-  const faces=edit==='faces';
-  await m.step(faces?34:98,faces?undefined:'prologue');
-  await m.press('Enter',2,'wide');
-  for(const [tag,expect,length] of [['wide','wide_room',faces?242:130],['tape','closeup_tape',90],['hands','closeup_hands',91],['eye','closeup_eye',faces?96:74],['signature','insert_evidence',70]]){
-   const s=await m.sample();open(s,'intro');assert.equal(s.shot,expect);
-   const keep=!faces||tag==='wide'||tag==='eye';
-   await m.step(keep?length:2,keep?tag:undefined);await m.press('Enter');
-  }
-  open(await m.sample(),'interrupt');await m.step(faces?5:54,faces?undefined:'question');await m.press('Digit1',2,faces?undefined:'slam');
-  await m.step(faces?2:85,faces?undefined:'slam');
-  for(let i=0;i<10&&(await m.sample()).chapter==='intro';i++)await m.press('Enter');
-  open(await m.sample(),'implant');await m.press('Digit1');open(await m.sample(),'street');
-
-  // Actual movement through the street, sampling just the two best passages.
-  await m.input({right:true});
-  await m.until(s=>s.x>=261,{stride:6,tag:'street-start'});
-  await m.until(s=>s.x>=470,{stride:10});
-  await m.until(s=>s.x>=671,{stride:6,tag:'street-kiosk'});await m.input({});
-  await m.press('KeyE',2,'ada');open(await m.sample(),'talk');
-  await m.step(81,'ada');await m.press('Enter',2,'ada');await m.step(65,'ada');
-  for(let i=0;i<8&&!await p.locator('#a1-choice-promise').count();i++)await m.press('Enter');
-  await m.press('Digit2'); // no family reference in the trailer
-  for(let i=0;i<8&&(await m.sample()).chapter==='talk';i++)await m.press('Enter');
-  open(await m.sample(),'street');await m.input({right:true});
-  await m.until(s=>s.x>=1006,{stride:12});await m.input({});await m.press('KeyE');
-  open(await m.sample(),'door');await m.step(14);await m.step(156,'door');await m.until(s=>s.chapter==='heat',{max:60});
-  const panels=new Set(),visited=new Set();let lastRoom=-1;
-  for(let j=0;j<1600;j++){
-   const s=await m.sample(),c=s.combat;
-   if(s.chapter==='escape')break;
-   if(s.chapter==='talk'){
-    await m.input({});assert.equal(c.room,2,'trailer only films the investigation clue, not a family ending');logSeen=true;
-    await m.step(38,'log');
-    await m.press('Enter',2,'log');
-    await m.step(82,'log');
-    for(let i=0;i<10&&(await m.sample()).chapter==='talk';i++)await m.press('Enter');
-    continue;
-   }
-   open(s,'heat');const {room,player:g}=c;visited.add(room);
-   if(room!==lastRoom){await m.input({});lastRoom=room;}
-   if(room===1&&earned===null){
-    earned=await p.evaluate(key=>localStorage.getItem(key),checkpoint);assert.ok(earned,'export real entrance, not a fabricated checkpoint');
-   }
-   if(c.panel&&!panels.has(room)){
-    await m.input({right:true});await m.until(s=>combatInteraction(s.combat)==='hack',{max:195,stride:3});
-    await m.input({});await m.step(15,room===1?'hack':undefined);
-    await m.input({interact:true});await m.until(s=>s.combat.panel.disabled,{max:80,stride:3,tag:room===1?'hack':undefined});
-    await m.input({});await m.step(29,room===1?'hack':undefined);panels.add(room);
-    if(room===2){await m.input({left:true});await m.until(s=>s.combat.player.x<44,{max:198,stride:4});await m.input({});await m.step(2);}
-    continue;
-   }
-   const tag=room===0&&g.x>167&&g.x<279?'airlock':
-     room===1&&g.x>236&&g.x<436?'watch':
-     room===2&&g.x>389&&g.x<568?(logSeen?'switchboard-tail':'switchboard'):
-     room===3&&wardenStart!==null&&m.tick-wardenStart<363?'warden':
-     room===3&&c.guards[0].mode==='windup'&&wardenStart===null?'warden':undefined;
-   if(tag==='warden'&&wardenStart===null)wardenStart=m.tick;
-   const i=choose(c);await m.input(i);
-   let frames=1;
-   for(;frames<18;frames++){
-    const e=stepCombat(c,i);
-    if(e.some(q=>['evidence','exit','slip'].includes(q.type))||!same(i,choose(c)))break;
-   }
-   await m.step(frames,tag);
-  }
-  await m.input({});const escaped=await m.sample();open(escaped,'escape');assert.deepEqual([...visited],[0,1,2,3]);assert.deepEqual([...panels],[1,2]);
-  assert.ok(escaped.stat.hasLog&&!escaped.stat.hasCharm&&escaped.stat.kills===0);
-  await m.step(22);await m.step(233,'escape');
-  const end=await m.sample();assert.ok(end.chapter==='escape'&&end.age>=180);
-  await m.audio();assert.deepEqual(k.errors,[]);
- }finally{await k.ctx.close();}
- return earned;
+async function boiler(m){
+ let filmed=false;
+ for(let i=0;i<1950;i++){
+  const s=await m.sample(),c=s.combat;if(s.chapter==='escape'){m.cut();await m.ctrl();assert(filmed);assert(c.filterSeen&&!s.stat.hasCharm&&s.stat.kills===0);break}
+  if(s.chapter==='talk'){m.cut();await m.ctrl();await m.msg(s=>s.chapter==='heat','crate line, never recorded');continue}
+  assert.equal(s.chapter,'heat','never use a failed, rewound or simulated victory');const g=c.guards.find(g=>g.kind==='warden');
+  if(!filmed&&g.mode==='windup'){m.arm('warden',174);filmed=true}
+  await m.ctrl(bossInput(c));await m.step(1);
+ }
+ assert.equal((await m.sample()).chapter,'escape');
+ await m.wait(s=>s.age>=139,'rain before blast',200,2);m.arm('blast',152);await m.step(152);
+ await m.wait(s=>s.age>=535,'tape runout',340,4);m.arm('runout',58);await m.step(58);
 }
-async function shootDrone(earned){
- const k=await make('a1-drone',earned),m=k.cam;
- try{
-  const start=await m.sample();open(start,'heat');assert.equal(start.combat.room,1);assert.equal(start.combat.player.x,29);
-  // True crouch route is already filmed; here choose the high catwalk and approach the active drone.
-  const right={right:true},jump={right:true,jump:true};
-  const inputs=[[right,27],[jump,1],[right,35],[jump,1],[right,35],[jump,1],[right,66],[{right:true,attack:true},1]];
-  for(const [i,[bits,n]] of inputs.entries()){await m.input(bits);await m.step(n,i>=5?'drone':undefined);}
-  await m.input({});
-  await m.until(s=>s.combat.drones[0].alert==='disabled',{max:35,stride:1,tag:'drone'});
-  const s=await m.sample();assert.equal(s.combat.drones[0].disabled,'emp');assert.equal(s.combat.panel.disabled,false);
-  await m.step(65,'drone');assert.ok((await m.sample()).combat.drones[0].crashed);
-  await m.audio();assert.deepEqual(k.errors,[]);
- }finally{await k.ctx.close();}
+async function alternate(m){
+ await cutPanel(m);await m.walk(s=>combatInteraction(s.combat)==='pickup','found bottle',2);await m.key('KeyE',2);
+ await m.walk(s=>s.combat.player.x>=188,'door line',1);await m.aim(211,168);await m.click();
+ await m.wait(s=>s.events.some(e=>e.type==='door-impact'&&e.id==='relay-01'),'door knocks guard down',35,1);
+ await m.walk(s=>s.combat.player.x>=217,'parry position',1);await m.wait(s=>s.combat.guards.find(g=>g.id==='relay-02')?.mode==='windup','visible laser',190,1);
+ await m.p.mouse.down({button:'right'});await m.step(1);const shell=await m.wait(s=>s.combat.projectiles.some(q=>q.owner==='relay-02'&&q.x-s.combat.player.x<70),'incoming round',250,1);
+ assert(shell.combat.chronoActive);m.arm('return',123);
+ const near=await m.wait(s=>s.combat.projectiles.some(q=>q.owner==='relay-02'&&!q.reflected&&Math.hypot(q.x-s.combat.player.x,q.y-(s.combat.player.y-16))<27),'deflection reach',150,1);
+ const g=near.combat.guards.find(g=>g.id==='relay-02');await m.aim(g.x,g.y-17);await m.click();await m.wait(s=>s.events.some(e=>e.type==='parry'),'deflection',25,1);
+ await m.ctrl({right:true});await m.wait(s=>s.events.some(e=>e.type==='hit'&&e.id==='relay-02'&&e.via==='reflect'),'shooter actually hit by the returned bullet',90,1);
+ await m.wait(s=>s.combat.guards.find(g=>g.id==='relay-shield').x-s.combat.player.x<57,'shield rear',100,1);await m.key('KeyQ',2);
+ await m.wait(s=>s.combat.player.x>s.combat.guards.find(g=>g.id==='relay-shield').x+6,'get behind the shield',18,1);await m.p.mouse.up({button:'right'});await m.ctrl();
+ if(m.rec)await m.step(m.rec.end-m.t);proof.push({take:m.id,returnedShot:'relay-02',shield:'passed'});
+}
+async function play(id,chip,story){
+ const cx=await browser.newContext({viewport:{width:1152,height:648},deviceScaleFactor:1,offline:true,reducedMotion:'no-preference'});
+ try{const p=await cx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.addInitScript(installCaptureClock);await p.goto(u.href,{waitUntil:'load'});const m=new Take(p,await cx.newCDPSession(p),id);
+  await intro(m,story,chip);await floor0(m,story);await floor1(m,story);
+  if(story){await upper(m);await boiler(m);const s=await m.sample();proof.push({take:id,rooms:[0,1,2,3],chip,filterSeen:s.combat.filterSeen,noFamily:!s.stat.hasCharm});tail={take:id,at:(m.t-14)/60};}
+  else await alternate(m);
+  await m.audio();assert.deepEqual(errors,[]);
+ }finally{await cx.close()}
 }
 try{
- await shootDrone(await shootStory());
- assert.ok(skip||clips.reduce((n,c)=>n+c.frames,0)>(edit==='faces'?960:1050),JSON.stringify(clips));
- await writeFile(resolve(dest,'capture.json'),JSON.stringify({source:src,sourceHash,rate,edit,clips},null,2));
- console.log('Complete actual build capture',sourceHash,clips.reduce((n,c)=>n+c.frames,0),'frames');
-}finally{await browser.close();}
+ await play('filter-quiet','quiet',true);await play('filter-force','force',false);
+ await writeFile(resolve(output,'capture.json'),JSON.stringify({source,sourceHash,quick,edit:'filter',caseId:'filter-04-16',rate:30,clips,proof,tail},null,2));
+ console.log('Filter capture verified',sourceHash,clips.reduce((n,c)=>n+c.frames,0),JSON.stringify(proof));
+}finally{await browser.close()}

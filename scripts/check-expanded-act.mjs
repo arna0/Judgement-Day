@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core';
 import {stepCombat,combatInteraction,combatCameraX} from '../src/act-one-combat.ts';
 const source=process.env.JD_HTML?pathToFileURL(resolve(process.env.JD_HTML)).href:process.env.JD_URL||'http://127.0.0.1:5173/';
 const u=new URL(source);u.searchParams.set('test','expanded');u.searchParams.set('fresh','');
+let collect=true;
 const execPath=process.env.CHROMIUM||(existsSync('/tmp/chromium')?'/tmp/chromium':undefined);
 const browser=await chromium.launch({executablePath:execPath,headless:true,args:['--no-sandbox','--disable-gpu','--no-zygote','--autoplay-policy=no-user-gesture-required']});
 const output=process.env.JD_OUTPUT;if(output)await mkdir(output,{recursive:true});
@@ -34,7 +35,7 @@ async function sayUntil(page,fn,max=24,button=false){
  const s=await snap(page);throw Error('Dialogue did not finish: '+JSON.stringify({chapter:s?.chapter,line:await page.locator('#a1-line').textContent(),choices:await page.locator('#a1-choices').textContent()}));
 }
 async function presentChoices(page){
- for(let i=0;i<10;i++){
+ for(let i=0;i<40;i++){
   if(await page.locator('#a1-choices button').filter({visible:true}).count())return;
   await key(page,'Enter');
  }
@@ -53,16 +54,14 @@ async function screenshot(page,label){
  if(output)await page.screenshot({path:resolve(output,label+'.png'),animations:'allow',timeout:3000});
 }
 async function assertLegiblePortrait(page) {
- const overlap=await page.evaluate(()=>{
-  const face=document.querySelector('#a1-portrait'),text=document.querySelector('.a1-dialog-text');
-  if(!face||face.hidden||!text)return 'missing';
-  const a=face.getBoundingClientRect(),b=text.getBoundingClientRect();
-  return Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
+ const panel=await page.evaluate(()=>{
+  const face=document.querySelector('#a1-portrait'),box=document.querySelector('#a1-dialog').getBoundingClientRect(),scene=document.querySelector('#a1-screen').getBoundingClientRect();
+  return {integrated:face.hidden,top:(box.top-scene.top)/scene.height,bottom:box.bottom<=scene.bottom+1,kiosk:window.judgementCassette.kiosk};
  });
- assert.equal(overlap,0,'the face must not cover the speaker or the start of a line');
+ assert.ok(panel.kiosk&&panel.integrated&&panel.top>.49&&panel.bottom,'the two portraits are painted inside the scene above the dialog: '+JSON.stringify(panel));
 }
 async function contextFromCheckpoint(origin,options){
- const ck='judgement-day:cassette-1:v1';
+ const ck='judgement-day:cassette-1:filter:v2';
  const storageState=await origin.context().storageState();
  const cx=await browser.newContext({storageState,...options});
  if(process.env.JD_HTML){
@@ -106,7 +105,7 @@ async function coarseInputFromCheckpoint(origin){
    const pairs=[];btns.forEach((a,i)=>btns.slice(i+1).forEach(b=>{if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>.7&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>.7)pairs.push(i)}));
    return {inside:btns.every(a=>a.top>=scr.top-1&&a.left>=scr.left-1&&a.right<=scr.right+1&&a.bottom<=scr.bottom+1&&a.width>=24&&a.height>=24),n:btns.length,pairs};
   });
-  assert.equal(box.n,heat?9:5);assert.ok(box.inside);assert.deepEqual(box.pairs,[]);
+  assert.equal(box.n,heat?9:6);assert.ok(box.inside);assert.deepEqual(box.pairs,[]);
   const state=await snap(p),before=heat?state.combat.player.x:state.x;await p.locator('[data-job="right"]').tap();await p.waitForFunction(x=>{const s=window.judgementCassette;return (s.chapter==='heat'?s.combat.player.x:s.x)>x},before);
   await p.locator('#a1-dossier').tap();assert.ok((await snap(p)).lock);await p.locator('#a1-paper-close').tap();assert.equal((await snap(p)).lock,false);
   console.log('Mobile 320×568: '+box.n+' nonoverlapping '+(heat?'combat':'street')+' controls, real touch movement and dossier close.');
@@ -114,7 +113,9 @@ async function coarseInputFromCheckpoint(origin){
 }
 async function street(page,chip){
  await scene(page,'prologue');
- assert.match(await page.locator('#a1-caption-line').innerText(),/2084/);
+ if(chip==='force')await advance(page,2400);
+ assert.match(await page.locator('#a1-caption-line').innerText(),/04-16/);
+ assert.equal(await page.locator('#a1-top').isVisible(),false);
  const geo=await page.evaluate(()=>{
   const a=document.querySelector('#a1-screen'),b=a.getBoundingClientRect();
   return [a.width,a.height,b.width,b.height,document.documentElement.scrollHeight,innerHeight];
@@ -129,17 +130,20 @@ async function street(page,chip){
    await key(page,'Enter');
  }
  await scene(page,'interrupt');
- assert.ok(['wide_room','closeup_tape','closeup_hands','closeup_eye','insert_evidence'].every(x=>shots.has(x)),JSON.stringify([...shots]));
+ const scr=await page.locator('#app').count()?await page.locator('#app').innerText():await page.locator('body').innerText();
+ assert.doesNotMatch(scr,/расстрел|массовое убийство|смертн[а-я]* приговор|каратель|убийств[оа] семьи/i);
+ assert.ok(['wide_room','closeup_tape','closeup_hands','closeup_eye'].every(x=>shots.has(x)),JSON.stringify([...shots]));
  const choices=page.locator('#a1-choices button');assert.equal(await choices.count(),3);
  if(chip==='quiet'){
   await advance(page,960);await scene(page,'interrupt');
   await key(page,'Tab');const paused=await snap(page);assert.ok(paused.lock);
   await advance(page,3392);assert.equal((await snap(page)).age,paused.age,'paper freezes the question timer too');
   await key(page,'Escape');await scene(page,'interrupt');await key(page,'Digit2');
-  assert.equal((await snap(page)).honesty,1);
+  assert.equal((await snap(page)).honesty,0);
  }else{
-  await advance(page,3168);await scene(page,'intro');assert.equal((await snap(page)).honesty,0);
-  assert.match(await page.locator('#a1-line').innerText(),/Тишину/);
+  await key(page,'Enter');await advance(page,3264);await scene(page,'interrupt');
+  assert.ok(await page.locator('#a1-choice-mine').isDisabled());assert.ok(await page.locator('#a1-choice-silence').isEnabled());
+  await key(page,'Digit1');await scene(page,'interrupt');await key(page,'Digit3');await scene(page,'intro');assert.equal((await snap(page)).honesty,0);
  }
  await sayUntil(page,s=>s.chapter==='implant',12,chip==='force');
  assert.equal((await snap(page)).lock,true);
@@ -160,15 +164,17 @@ async function street(page,chip){
  }
  await key(page,'Escape');assert.equal((await snap(page)).lock,false);
  if(chip==='quiet'){
-  for(const [x,mark,word] of [[167,'news',/Вектор/],[425,'pack',/рота/]]){
+  for(const [x,mark,word] of [[167,'news',/ВЕКТОР/i],[425,'pack',/роты/i]]){
    await travel(page,x);assert.equal(await page.locator('#a1-cue').isVisible(),true);await key(page,'KeyE');
-   await scene(page,'talk');assert.ok((await snap(page))[mark]);assert.match(await page.locator('#a1-line').innerText(),word);
-   await sayUntil(page,s=>s.chapter==='street',9,true);
+   await scene(page,'street');assert.ok((await snap(page))[mark]);assert.match(await page.locator('#a1-thought').innerText(),word);
+   assert.equal(await page.locator('#a1-dialog').isVisible(),false);
+   const at=(await snap(page)).x;await page.keyboard.down('KeyD');await advance(page,96);await page.keyboard.up('KeyD');assert.ok((await snap(page)).x>at,'inspection never locks movement');
   }
  }
  await travel(page,675);await key(page,'KeyE');await scene(page,'talk');await assertLegiblePortrait(page);await presentChoices(page);
  assert.equal(await choices.count(),3);
- if(chip==='quiet'){await click(page,'#a1-choice-family');assert.ok((await snap(page)).honesty>=2);}
+ if(chip==='quiet'&&collect){await click(page,'#a1-choice-family');assert.equal((await snap(page)).honesty,1);}
+ else if(!collect){await key(page,'Digit2');assert.equal((await snap(page)).honesty,0);}
  else {await key(page,'ArrowDown');await key(page,'Enter');assert.ok((await snap(page)).ada,'arrow + Enter chooses an actual response');}
  await sayUntil(page,s=>s.chapter==='street');assert.ok((await snap(page)).ada);
  await screenshot(page,'act1-'+chip+'-kiosk');
@@ -178,7 +184,7 @@ async function street(page,chip){
  await advance(page,1152);await scene(page,'door');await screenshot(page,'act1-'+chip+'-rain-door');
  const heat=await stageUntil(page,s=>s.chapter==='heat',60,96);assert.equal(heat.combat.room,0);assert.equal(heat.chip,chip);
 }
-const downKeys={left:'KeyA',right:'KeyD',jump:'Space',crouch:'KeyS',dash:'ShiftLeft',attack:'KeyJ',chrono:'KeyK',interact:'KeyE'};
+const downKeys={left:'KeyA',right:'KeyD',jump:'Space',crouch:'KeyS',dash:'KeyQ',attack:'KeyJ',chrono:'ShiftLeft',interact:'KeyE'};
 async function setInput(page,held,next){
  for(const k of Object.keys(downKeys))if(held.has(k)&&!next[k]){await page.keyboard.up(downKeys[k]);held.delete(k)}
  for(const k of Object.keys(downKeys))if(!held.has(k)&&next[k]){await page.keyboard.down(downKeys[k]);held.add(k)}
@@ -263,14 +269,14 @@ function decide(c){
  const p=c.player,g=c.guards[0],i={},forward=d=>d>0?{right:true}:{left:true};
  if(c.room<3){
   i.right=true;
-  if(c.room===0){if(c.chip==='quiet'&&p.x>180&&p.x<275)i.crouch=true;const d=(g.x-p.x)*p.facing;if(d>18&&d<25&&g.mode!=='down'){i.crouch=false;i.attack=true}}
+  if(c.room===0){if(combatInteraction(c)==='open-door')i.interact=true;if(c.chip==='quiet'&&p.x>180&&p.x<275)i.crouch=true;const d=(g.x-p.x)*p.facing;if(d>18&&d<25&&g.mode!=='down'){i.crouch=false;i.attack=true}}
   if(c.room===1&&p.x>207&&p.x<215)i.dash=true;
   if(c.room===2){
    if(p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b))i.jump=true;
-   if(!c.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true;
+   if(collect&&!c.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true;
   }
   if(combatInteraction(c)==='exit')i.interact=true;
- }else if(g.mode==='down'){i.right=true;if(['charm','exit'].includes(combatInteraction(c)))i.interact=true;}
+ }else if(g.mode==='down'){i.right=true;if(['filter','exit',...(collect?['charm']:[])].includes(combatInteraction(c)))i.interact=true;}
  else{
   const d=(p.x-g.x)*g.facing;
   if(g.mode==='windup'||(g.mode==='recovery'&&!g.plateSpent)){
@@ -287,21 +293,28 @@ function decide(c){
 const sameKeys=(a,b)=>Object.keys(downKeys).every(k=>!!a[k]===!!b[k]);
 async function combat(page,chip,base){
  const held=new Set(),visited=new Set(),hacked=new Set();let saved=false,rewound=false,lastRoom=-1,actions=0,visibleCasing=false;
- let seenLog=false,seenCharm=false,seenFlash=false;
+ let seenLog=false,seenCharm=false,seenFilter=false,seenFlash=false;
  try{
   for(let j=0;j<1800;j++){
    const s=await snap(page);
    if(s.chapter==='escape')break;
+   if(s.combat?.filterSeen)seenFilter=true;
+   if(s.chapter==='memory'){
+    seenCharm=true;await setInput(page,held,{});const at=s.combat.tick;await advance(page,500);
+    assert.match(await page.locator('#a1-voice').innerText(),/смех/);await screenshot(page,'act1-'+chip+'-memory');
+    const out=await stageUntil(page,q=>q.chapter==='heat',80,32);assert.ok(out.combat.tick<=at+2,'two seconds of memory do not advance the hostile room');
+    continue;
+   }
    if(s.chapter==='talk'){
     await setInput(page,held,{});
     const witness=await page.locator('#a1-line').innerText();
-    if(s.combat.room===2){seenLog=true;assert.ok(witness.length>0);}
+    if(s.combat.room===2){seenLog=true;assert.match(await page.locator('#a1-voice').innerText(),/№\s*88/);assert.ok(witness.length>0);}
     else if(s.combat.room===3){seenCharm=true;assert.match(witness,/брелок/i);await advance(page,500);await screenshot(page,'act1-'+chip+'-memory');}
     await sayUntil(page,q=>q.chapter==='heat');continue;
    }
    if(s.chapter==='rewind'){
     await setInput(page,held,{});assert.equal(s.shot,'closeup_tape');assert.equal(s.combat.room,3,'retains only the current room after a slip');
-    assert.equal(s.stat.hasLog,true);assert.equal(rewound,false,'only the intentional slip');rewound=true;
+    assert.equal(s.stat.hasLog,collect);assert.equal(rewound,false,'only the intentional slip');rewound=true;
     await screenshot(page,'act1-'+chip+'-rewind');
     // No teleport into a later room, and no reset to the street.
     assert.ok(s.age<36);const reset=await stageUntil(page,q=>q.chapter==='heat',50,32);assert.equal(reset.combat.room,3);
@@ -329,7 +342,7 @@ async function combat(page,chip,base){
     saved=true;continue;
    }
    if(c.panel&&!hacked.has(c.room)){if(c.room===2&&process.env.JD_DRONES!=='0')await defeatDroneFromCheckpoint(page,chip==='quiet'?'emp':'blade');const out=await hackSecurity(page,held,chip,c.room);hacked.add(out.combat.room);continue;}
-   if(c.room===3&&!rewound&&chip==='quiet'){
+   if(c.room===3&&!rewound&&chip==='quiet'&&collect){
     await setInput(page,held,c.player.x<277?{right:true}:{});
     await advance(page,c.player.x<255?240:96);continue;
    }
@@ -337,27 +350,30 @@ async function combat(page,chip,base){
    let frames=1;
    for(;frames<24;frames++){
     const events=stepCombat(c,i);
-    if(events.some(e=>['exit','slip','evidence','charm'].includes(e.type))||!sameKeys(i,decide(c)))break;
+    if(events.some(e=>['exit','slip','evidence','charm','filter'].includes(e.type))||!sameKeys(i,decide(c)))break;
    }
    // Each mocked rAF is 16ms; this bounded group never overshoots the predicted decision boundary.
    await advance(page,Math.max(16,Math.floor(frames*16)));
   }
  }finally{await setInput(page,held,{});}
- await scene(page,'escape');await key(page,'Enter');await scene(page,'escape');assert.deepEqual([...visited],[0,1,2,3]);assert.deepEqual([...hacked],[1,2]);assert.ok(saved&&seenLog&&seenCharm&&visibleCasing);assert.ok(chip!=='quiet'||rewound);
+ await scene(page,'escape');await key(page,'Enter');await scene(page,'escape');assert.deepEqual([...visited],[0,1,2,3]);assert.deepEqual([...hacked],[1,2]);assert.ok(saved&&seenFilter&&visibleCasing);assert.equal(seenLog,collect);assert.equal(seenCharm,collect);assert.ok(chip!=='quiet'||!collect||rewound);
  await advance(page,3200);const escape=await scene(page,'escape');assert.ok(escape.age>=180);seenFlash=true;
- assert.match(await page.locator('#a1-caption-line').innerText(),/позади|за спиной|вспых|котельн/i);await screenshot(page,'act1-'+chip+'-after-exit');
- await stageUntil(page,s=>s.chapter==='review',100,128);await presentChoices(page);
- if(chip==='quiet')await click(page,'#a1-choice-truth');else await key(page,'Digit2');
- await sayUntil(page,s=>s.chapter==='protocol',32);
- const ending=await scene(page,'protocol');assert.ok(seenFlash&&ending.lock&&ending.stat.hasLog&&ending.stat.hasCharm);
- const text=await page.locator('#a1-paper').innerText();assert.match(text,/22:47/);assert.match(text,/Протокол сеанса/);
- if(chip==='quiet'){assert.equal(ending.stat.kills,0);assert.ok(ending.stat.stuns>=1);assert.equal(ending.truth,true);assert.match(text,/несостыковка|оправдан/i);}
- else{assert.ok(ending.stat.kills>=1);assert.equal(ending.truth,false);assert.match(text,/киберпсихоз|казн/i);}
+ assert.ok(await page.locator('#a1-top').isHidden());await screenshot(page,'act1-'+chip+'-after-exit');
+ await stageUntil(page,s=>s.chapter==='review',100,128);
+ if(collect){await presentChoices(page);if(chip==='quiet')await click(page,'#a1-choice-truth');else await key(page,'Digit2');}
+ await sayUntil(page,s=>s.chapter==='protocol',70);
+ const ending=await scene(page,'protocol');assert.ok(seenFlash&&ending.lock);assert.equal(ending.stat.hasLog,collect);assert.equal(ending.stat.hasCharm,collect);
+ const text=await page.locator('#a1-paper').innerText();assert.match(text,/Протокол сеанса/);assert.doesNotMatch(text,/киберпсихоз|оправдан|казн|вектор:/i);
+ assert.ok(await page.locator('#a1-next-tape').isDisabled());assert.equal(ending.memoriesFound,Number(collect));
+ if(chip==='quiet'){assert.equal(ending.stat.kills,0);assert.ok(ending.stat.stuns>=1);assert.equal(ending.truth,collect);assert.equal(ending.honesty,collect?2:0);assert.match(text,collect?/Приобщено к делу/i:/Оставить открытым/i);}
+ else{assert.ok(ending.stat.kills>=1);assert.equal(ending.truth,false);assert.match(text,/Сверить показания/i);}
+ if(collect)assert.match(text,/№88/);else assert.doesNotMatch(text,/№88|оплавленный/i);
  await screenshot(page,'act1-'+chip+'-protocol');
  return {actions,rooms:[...visited],hackedRooms:[...hacked],stat:ending.stat,restored:saved,slip:rewound,casings:visibleCasing};
 }
 try{
- for(const chip of (process.env.JD_ROUTES||'quiet,force').split(',')){
+ for(const route of (process.env.JD_ROUTES||'quiet,force,quiet-bare').split(',')){
+  collect=!route.endsWith('-bare');const chip=route.replace('-bare','');
   const context=await browser.newContext({reducedMotion:chip==='quiet'?'reduce':'no-preference',viewport:{width:1008,height:666}});
   if(process.env.JD_HTML)await context.setOffline(true);
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(2500);
@@ -366,7 +382,7 @@ try{
   if(!await snap(page))throw Error('Expanded test fixture unavailable: '+errors.join('; '));
   await street(page,chip);
   const result=await combat(page,chip,u);assert.deepEqual(errors,[],'browser errors');
-  console.log(JSON.stringify({chip,...result}));
+  console.log(JSON.stringify({route,...result}));
   if(chip==='quiet'){
    await click(page,'#a1-replay');await page.waitForLoadState('load');await advance(page,80);
    const again=await scene(page,'prologue');assert.equal(again.ada,false);assert.equal(again.stat.kills,0);

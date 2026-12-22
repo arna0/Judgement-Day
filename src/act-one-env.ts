@@ -12,8 +12,8 @@ export type RoomEnv={doors:EnvDoor[];props:EnvProp[];valves:EnvValve[];held:stri
 type V={x:number;y:number};type Rect=V&{w:number;h:number};
 type Layout={door:readonly [number,number];valve:readonly [number,number];props:readonly (readonly [PropKind,number,number])[]};
 const SETS:readonly Layout[]=[
- // Alternate catwalk sidings preserve the original unblocked training routes.
- {door:[227,124],props:[['bottle',78,184],['wrench',181,184],['pipe',334,148]],valve:[194,166]},
+ // Tutorial partition hides the smoking guard; the upper gantry remains a quiet bypass.
+ {door:[219,184],props:[['bottle',78,184],['wrench',181,184],['pipe',334,148]],valve:[194,166]},
  {door:[424,128],props:[['wrench',91,184],['bottle',269,184],['pipe',531,149]],valve:[397,166]},
  // The lower relay door lines up with the first guard, then the marksman.
  {door:[211,184],props:[['bottle',171,184],['wrench',369,184],['pipe',531,118]],valve:[388,166]},
@@ -25,7 +25,9 @@ export function createEnv(room:number):RoomEnv{
  props:seed.props.map(([kind,x,floor],n)=>({id:'loose-'+room+'-'+n,kind,x,y:floor-3,state:'floor',vx:0,vy:0,angle:0,spin:0,age:0,skipCover:-1})),
  valves:[{id:'steam-'+room,x:seed.valve[0],y:seed.valve[1],spent:false,steamTicks:0}],held:null,heldAt:0,noises:[],previousX:null};
 }
-export function extraGuards(room:number):GuardSeed[]{
+/** Reserve has no role on the ordinary two-guard surveillance route. Only a noisy
+ * breach of the lower switchboard partition draws him out of the service alcove. */
+export function reserveGuards(room:number):GuardSeed[]{
  return room===2?[{id:'relay-shield',kind:'warden',x:341,y:184,facing:-1,left:330,right:361,wait:120,postRadius:94}]:[];
 }
 const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
@@ -54,10 +56,10 @@ export function envInteraction(s:CombatState):'pickup'|'open-door'|null{
 export function environmentPrompt(s:CombatState):{x:number;y:number;label:string}|null{
  const action=envInteraction(s),q=action==='pickup'?nearProp(s):null,d=action==='open-door'?nearDoor(s):null;
  if(q)return {x:q.x,y:q.y-10,label:'[E] Поднять '+propName[q.kind]};
- if(d)return {x:d.x,y:d.y-d.h-2,label:'[E] Тихо открыть · [Shift] Выбить'};
+ if(d)return {x:d.x,y:d.y-d.h-2,label:'[E] Тихо открыть · [Q] Выбить'};
  const p=s.player,v=s.env.valves.find(v=>!v.spent&&near(v.x,p.x,32)&&near(v.y,p.y-16,23));
  if(v)return {x:v.x,y:v.y-18,label:'[J / ЛКМ] Сорвать вентиль'};
- const held=heldProp(s);if(held&&s.tick-s.env.heldAt<115)return {x:p.x,y:p.y-42,label:'[Q] Бросить '+propName[held.kind]};
+ const held=heldProp(s);if(held&&s.tick-s.env.heldAt<115)return {x:p.x,y:p.y-42,label:'[F] Бросить '+propName[held.kind]};
  return null;
 }
 export function envInteract(s:CombatState,action:'pickup'|'open-door',out:CombatEvent[]):void{

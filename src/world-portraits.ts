@@ -7,6 +7,7 @@ type Portrait = {
   ms: number;
   reduced: boolean;
   emphasis?: boolean;
+  emotion?: string;
 };
 
 const width = 128, height = 112;
@@ -165,7 +166,7 @@ function marat(c: Ink, a: number, tick: number, ms: number) {
 
 // Ada's lower hair knot and sloping, worn street coat are drawn independently.
 // Her attention is down and left; an eye-corner crease gives a softer expression.
-function ada(c: Ink, a: number, tick: number, ms: number) {
+function ada(c: Ink, a: number, tick: number, ms: number, emotion?:string) {
   patch(c, edge, [6,111],[11,103],[24,96],[38,93],[48,89],[60,87],[76,82],[92,83],[106,90],[116,99],[122,109],[123,111]);
   patch(c, '#333751', [9,111],[15,103],[27,99],[43,95],[57,91],[72,89],[83,86],[95,88],[106,93],[115,102],[120,111]);
   patch(c, '#4e506e', [12,109],[22,102],[39,98],[49,94],[57,94],[59,100],[54,107],[49,111],[12,111]);
@@ -215,7 +216,16 @@ function ada(c: Ink, a: number, tick: number, ms: number) {
     rect(c, '#f0c794', 50, 48, 1, 1);
   }
   seam(c, '#ab7178', [46,55],[53,56],[59,54]); seam(c, '#9c6571', [61,54],[64,56],[65,59]);
+  // A small change in the existing lid and brow reads better than shaking
+  // the entire portrait. Do not redraw a second eye onto this near profile.
+  if(emotion==='wary'||emotion==='angry'){
+    patch(c,'#8b6471',[42,47],[49,44],[57,44],[63,47],[62,49],[56,47],[50,47],[44,50]);
+    if(emotion==='angry')seam(c,'#674654',[41,46],[46,46],[53,43],[60,43],[63,44]);
+  }else if(emotion==='soft'){
+    seam(c,'#b48080',[42,46],[47,44],[52,44]);seam(c,'#a97679',[46,53],[52,54],[57,52]);
+  }
   adaSpeech(c, a, tick);
+  if(!a&&emotion==='dry')seam(c,'#915666',[47,71],[49,70],[51,69]);
 
   patch(c, '#674855', [43,87],[48,83],[56,86],[67,88],[78,84],[88,81],[94,85],[92,92],[85,100],[74,104],[58,103],[49,98]);
   patch(c, '#a77b70', [45,87],[51,86],[60,89],[67,90],[77,87],[86,83],[91,85],[89,91],[81,97],[71,100],[58,99],[51,96]);
@@ -241,7 +251,7 @@ export function drawWorldPortrait(c: CanvasRenderingContext2D, p: Portrait): voi
   c.imageSmoothingEnabled = false;
   c.clearRect(0, 0, width, height);
   c.translate(shake, bob);
-  if (p.kind === 'ada') ada(c, a, tick, t);
+  if (p.kind === 'ada') ada(c, a, tick, t, p.emotion);
   else marat(c, a, tick, t);
   c.restore();
 }

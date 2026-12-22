@@ -13,13 +13,13 @@ const ease=(v:number)=>{const t=clamp01(v);return t*t*(3-2*t)};
 const out=(v:number)=>1-(1-clamp01(v))**3;
 const pulse=(t:number,start:number,peak:number,end:number)=>t<=peak?ease((t-start)/(peak-start)):1-ease((t-peak)/(end-peak));
 const snap=(n:number)=>Math.round(n);
-export type ActOneCutOptions={direction:CutDirection;elapsedMs:number;clockMs:number;speaker?:'marat'|'doctor'|'other'|'none';typing?:boolean;letterTick?:number;recording?:boolean;doctorGlassesOff?:boolean;rewinding?:boolean;reduced?:boolean;targetWidth?:number;targetHeight?:number;previousLetterbox?:boolean;evidence?:CutEvidence};
-export type ActOneCutSound='table-slam'|'cup-ring'|'paper'|'pen-click'|'glasses'|'ptsd-flash';
+export type ActOneCutOptions={direction:CutDirection;elapsedMs:number;clockMs:number;tapeClockMs?:number;speaker?:'marat'|'doctor'|'other'|'none';typing?:boolean;letterTick?:number;recording?:boolean;doctorGlassesOff?:boolean;rewinding?:boolean;reduced?:boolean;targetWidth?:number;targetHeight?:number;previousLetterbox?:boolean;evidence?:CutEvidence};
+export type ActOneCutSound='table-slam'|'cup-ring'|'paper'|'pen-click'|'glasses'|'ptsd-flash'|'stop'|'latch';
 export type ActOneCutAudioCue=Readonly<{cue:ActOneCutSound;atMs:number}>;
 const FLASH_AT=620,FLASH_MS=240;
-const actionSounds:Partial<Record<NonNullable<CutDirection['action']>,readonly ActOneCutAudioCue[]>>={slam_table:[{cue:'table-slam',atMs:300},{cue:'cup-ring',atMs:395}],flip_page:[{cue:'paper',atMs:230}],write_note:[{cue:'pen-click',atMs:200}],remove_glasses:[{cue:'glasses',atMs:380}]};
+const actionSounds:Partial<Record<NonNullable<CutDirection['action']>,readonly ActOneCutAudioCue[]>>={slam_table:[{cue:'table-slam',atMs:300},{cue:'cup-ring',atMs:395}],flip_page:[{cue:'pen-click',atMs:95},{cue:'paper',atMs:230}],write_note:[{cue:'pen-click',atMs:200}],remove_glasses:[{cue:'glasses',atMs:380}],adjust_glasses:[{cue:'glasses',atMs:285}],close_folder:[{cue:'paper',atMs:470}],press_stop:[{cue:'stop',atMs:420}]};
 export function actOneCutActionCue(d:CutDirection):ActOneCutAudioCue|undefined{return d.action?actionSounds[d.action]?.[0]:undefined}
-export function actOneCutAudio(d:CutDirection):readonly ActOneCutAudioCue[]{const a=d.action?actionSounds[d.action]??[]:[];return d.flash?[...a,{cue:'ptsd-flash',atMs:FLASH_AT}]:a}
+export function actOneCutAudio(d:CutDirection):readonly ActOneCutAudioCue[]{const a=d.action?actionSounds[d.action]??[]:[];return d.flash?[...a,{cue:'ptsd-flash',atMs:FLASH_AT}]:d.shot==='insert_evidence'&&d.action!=='flip_page'?[...a,{cue:'paper',atMs:96}]:a}
 export function actOneCutFlashVisible(d:CutDirection,elapsedMs:number,reduced=false):boolean{return !reduced&&!!d.flash&&elapsedMs>=FLASH_AT&&elapsedMs<FLASH_AT+FLASH_MS;}
 export function actOneLetterboxHeight(active:boolean,elapsedMs:number,reduced=false,previous=false):number{if(reduced||active===previous)return active?16:0;const p=ease(elapsedMs/272);return snap(16*(active?p:1-p));}
 
@@ -78,7 +78,7 @@ function tapeBase(c:Pen){
  poly(c,'#212b3b',[[87,62],[104,50],[181,50],[201,63],[194,83],[88,87],[79,77]]);
  poly(c,'#385063',[[88,63],[104,53],[180,53],[197,65],[190,81],[90,84],[82,76]]);
  line(c,'#7d8c90',87,63,195,62);r(c,'#1e2938',115,70,48,8);r(c,'#4c4050',119,74,43,2);
- frame(c,111,91,65,10,'#252936','#766367','#aa9290');label(c,'ДОСЬЕ I',126,93,'#cfb6a1');
+ frame(c,111,91,65,10,'#252936','#766367','#aa9290');label(c,'04-16 / I',120,93,'#cfb6a1');
  frame(c,212,57,46,21,'#202333','#49414e','#ad8d82');r(c,'#876c65',216,61,37,12);r(c,'#b59b7a',216,60,37,1);
  for(let j=0;j<6;j++){const x=218+j*6,y=62+Math.round((j-3)**2/2);r(c,j===5?'#a25558':'#e4c994',x,y,1,2);}label(c,'VU',220,68,'#66505c');
  frame(c,211,84,39,11,'#2b2c3c','#1e2836','#8a7277');r(c,'#354751',214,87,27,6);r(c,'#604754',241,86,5,7);
@@ -98,7 +98,10 @@ function reel(c:Pen,x:number,y:number,t:number,fill:number){
 }
 function tapeShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
  staticStrip(c,'act1-tape-cinematic-01',W,H,0,tapeBase);
- const live=p.recording!==false,run=p.rewinding?(dt<135?0:-Math.max(0,dt-135)*.015):live?t*.006:0;
+ const stop=p.direction.action==='press_stop',down=stop&&(dt>=420||p.reduced);
+ // From the click onward sample the same reel angle; it must not pop back to a default.
+ const recordingClock=down?Math.max(0,t-Math.max(0,dt-420)):t;
+ const live=stop?!down:p.recording!==false,run=p.rewinding?(dt<135?0:-Math.max(0,dt-135)*.015):live||down?recordingClock*.006:0;
  const amp=p.typing===false?.09:.35+((rnd(Math.floor(p.letterTick??t/43),55)%7)*.085);
  const signal=!live&&!p.rewinding?.07:p.reduced?.38:p.rewinding?.67:amp;
  reel(c,103,69,run,.64);reel(c,176,69,run*1.23+1.73,.44);
@@ -109,12 +112,30 @@ function tapeShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
  if(!p.reduced&&live&&on)glow(c,'#ba5368',244,89,14,7,.23);
  r(c,live&&on&&!p.rewinding?'#ee7e82':p.rewinding?'#be9fad':'#5d636e',244,87,3,3);
  label(c,tag,217,87,p.rewinding?'#ddc5bd':live?'#e7a0a0':'#bdc6bf');
- const seconds=Math.floor(Math.max(0,p.rewinding?(p.reduced?0:here(p.clockMs)-dt*3):t)/1000);
+ // The transport's counter uses the same persisted cassette clock as the
+ // in-frame VHS HUD. Animation phase still uses the local unpaused render clock.
+ const read=p.tapeClockMs===undefined?t:here(p.tapeClockMs);
+ const hold=down?Math.max(0,here(p.elapsedMs)-(p.reduced?0:420)):0;
+ const seconds=Math.floor(Math.max(0,p.rewinding?(p.reduced?read:read-dt*3):read-hold)/1000);
  const time=String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
  frame(c,154,112,43,9,'#272636','#35343f','#726571');label(c,time,163,114,'#aeb9a5');
  if(p.rewinding&&!p.reduced&&dt>128&&dt<396){const y=78+mod(Math.floor(dt*.14),19);r(c,'#c2a7ad',63,y,8,1);r(c,'#5e5b76',91,y,119,1);r(c,'#8c7889',202,y+3,44,1);}
+ if(stop){
+  const approach=p.reduced?1:ease((dt-30)/352),press=p.reduced?1:ease((dt-362)/58),release=p.reduced?0:ease((dt-687)/274);
+  const off=snap((1-approach+release)*144),drop=snap(press*4);
+  c.save();c.translate(off,snap(off*.35));
+  // Her sleeve actually enters the frame: one continuous shape through cuff,
+  // back of hand, bent knuckle and the index pad on the STOP key.
+  limbLink(c,'#222839',[281,181],[152,141],22,12);limbLink(c,'#505c72',[281,181],[151,140],19,10);
+  limbLink(c,'#92909d',[161,143],[149,140],11,10);
+  poly(c,'#4a3949',[[153,132],[139,124],[127,123],[117,114+drop],[107,109+drop],[96,109+drop],[88,112+drop],[87,116+drop],[91,118+drop],[98,116+drop],[106,117+drop],[113,128],[109,131],[114,139],[125,146],[141,151],[153,149],[157,142]]);
+  poly(c,'#b58375',[[152,135],[139,126],[126,126],[116,116+drop],[106,111+drop],[97,111+drop],[90,113+drop],[89,115+drop],[96,114+drop],[107,115+drop],[116,127],[113,132],[118,138],[129,143],[143,147],[151,146],[155,141]]);
+  seam(c,'#d9af91',[91,114+drop],[98,112+drop],[106,113+drop],[115,118+drop],[124,126]);
+  seam(c,'#8b6768',[118,128],[123,134],[132,138]);seam(c,'#986e6c',[117,134],[125,140],[132,141]);r(c,'#d7b494',90,114+drop,4,1);
+  c.restore();
+ }
  // The metallic keys depress at STOP and rewinding, rather than lighting a faux HTML control.
- if(!live||p.rewinding){r(c,'#403142',82+(p.rewinding?14:0),117,10,3);r(c,'#a98187',83+(p.rewinding?14:0),117,7,1);}
+ if((!live||p.rewinding)&&!stop){r(c,'#403142',82+(p.rewinding?14:0),117,10,3);r(c,'#a98187',83+(p.rewinding?14:0),117,7,1);}
 }
 
 type HandTone='marat'|'metal'|'doctor';
@@ -186,10 +207,25 @@ function handsShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
  arm(c,74,77+jitter,1,'metal',.17,[-20,67],[25,76]);
  arm(c,87+snap(strike*.35),106-snap(strike),1,'marat',knot,[-18,141],[29,119-snap(strike*.41)]);
  const write=active==='write_note',stroke=write?ease((dt-205)/1040):0;
+ const closing=active==='close_folder'?ease((dt-140)/650):0;
  const penX=write?153+snap(stroke*38):180,penY=write?77+snap(stroke*12)+jitter:83;
  for(let i=0;i<Math.floor(stroke*10);i++){const yy=78+Math.floor(i/6)*8,xx=148+(i%6)*7;line(c,'#775e63',xx,yy,xx+3,yy-1);}
- line(c,'#312d40',penX+26,penY-20,penX,penY);line(c,'#6f7384',penX+25,penY-19,penX+1,penY);r(c,'#c7ab92',penX,penY,2,1);
- arm(c,penX+27,penY-7,-1,'doctor',write?.69:.45,[W+14,96],[280,91]);
+ if(active==='close_folder'){
+  const edgeX=145+snap(84*closing),topY=50-snap(Math.sin(closing*Math.PI)*27);
+  // The hinged cover narrows to its spine, then falls over the sheets. Four
+  // punched holes and the marker ink stay on the cardboard rather than floating.
+  poly(c,'#4e3a40',[[143,48],[edgeX,topY-4],[edgeX-9,topY+54],[133,105]]);
+  poly(c,'#9d7964',[[143,49],[edgeX,topY-3],[edgeX-10,topY+51],[135,103]]);
+  seam(c,'#c29b7b',[136,103],[143,49],[edgeX-1,topY-3]);if(closing>.74){
+   label(c,'04-16',150,57,'#4c3e47');label(c,'СТАТЬЯ',149,70,'#604d4f');seam(c,'#302c36',[149,82],[167,81],[195,79]);
+   seam(c,'#302c36',[149,83],[175,82],[198,80]);r(c,'#5b4b49',149,91,24,1);
+  }
+  const wX=Math.min(240,edgeX+10);
+  arm(c,wX+15,topY+17,-1,'doctor',.74,[W+14,96],[279,84]);
+ }else{
+  line(c,'#312d40',penX+26,penY-20,penX,penY);line(c,'#6f7384',penX+25,penY-19,penX+1,penY);r(c,'#c7ab92',penX,penY,2,1);
+  arm(c,penX+27,penY-7,-1,'doctor',write?.69:.45,[W+14,96],[280,91]);
+ }
  if(active==='slam_table'&&dt>300&&dt<384&&!p.reduced){for(let i=0;i<4;i++)r(c,'#ba9280',130+i*4,104+i%2+snap((dt-300)/33),i%2+1,1);}
 }
 
@@ -248,6 +284,12 @@ function eyeShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
   seam(c,'#885860',[76,101],[91,108],[118,115],[149,117],[176,112],[207,102]);
   seam(c,'#d5a18a',[73,91],[83,87],[101,83],[117,81]);r(c,'#a87978',199,98,6,2);
  }
+ if(p.direction.action==='scanner_fault'&&!p.reduced&&dt<575){
+  const f=dt<260?.44:.44*(1-ease((dt-260)/315)),off=dt>225&&dt<289?3:0;
+  c.save();c.globalAlpha=f;for(let j=-2;j<=2;j++){line(c,'#62c2ce',x-18+off,y+j*5,x+17+off,y+j*5);
+   line(c,'#57adbb',x+j*6+off,y-12,x+j*6+off,y+11);}if(off){r(c,'#478a9b',x-25,y+2,55,2);}
+  c.restore();
+ }
  if(p.direction.action==='rub_temple'){
   const a=ease((dt-90)/390),f=p.reduced?0:Math.round(Math.sin(t/144)*2),yy=(1-a)*72;
   if(a>.12){
@@ -274,32 +316,58 @@ function evidenceRoom(c:Pen){
  // Scrap of carbon paper as a visual anchor before the new insert settles into frame.
  prism(c,'#706274',32,98,67,14,8,5);prism(c,'#5d4f61',34,99,63,13,7,4);line(c,'#947886',32,98,97,103);
 }
-function thermalStrip(c:Pen,x:number,y:number){
- prism(c,'#675349',x+7,y+13,144,56,14,-12);prism(c,'#d9c7a6',x,y,141,53,13,-12);prism(c,'#ddc9a6',x+3,y+2,135,47,12,-11);
- line(c,'#f2d6ac',x+3,y+1,x+139,y-10);for(let j=0;j<17;j++)r(c,'#8f7e70',x-10+j*8,y+50-Math.floor(j*.61),4,1);
- label(c,'ТЕПЛО / 09',x+9,y+6,'#66565b');r(c,'#a18472',x+9,y+13,71,1);
- label(c,'22:47',x+8,y+17,'#463f4a',2);r(c,'#a6816a',x+8,y+31,83,1);label(c,'ДИСТАНЦИОННО',x+7,y+35,'#8d6658');
- for(let k=0;k<12;k++)r(c,k%3===0?'#74645e':'#b3a18a',x+93+k*2,y+4,1,23+k%4);
+function receipt(c:Pen,x:number,y:number){
+ // A physically perforated counterfoil: receipt and time remain readable at
+ // native resolution. The missing signature is ink drag, not a character name.
+ prism(c,'#504650',x+3,y+6,146,70,9,-6);prism(c,'#c7b292',x,y,145,69,9,-6);
+ prism(c,'#ddc9a7',x+2,y+2,139,63,8,-5);line(c,'#eed8b4',x+2,y+1,x+141,y-5);
+ for(let i=0;i<21;i++)r(c,'#66565b',x-7+i*7,y+66-Math.floor(i*.26),3,1);
+ label(c,'КВИТАНЦИЯ',x+8,y+7,'#665b5d');
+ // A hand-cut № glyph; the tiny bitmap alphabet has no number sign.
+ r(c,'#403e48',x+7,y+17,2,10);r(c,'#403e48',x+14,y+17,2,10);line(c,'#403e48',x+9,y+18,x+14,y+25);
+ r(c,'#403e48',x+17,y+17,4,1);r(c,'#403e48',x+16,y+18,1,2);r(c,'#403e48',x+21,y+18,1,2);r(c,'#403e48',x+17,y+20,4,1);r(c,'#403e48',x+17,y+23,5,1);
+ label(c,'88',x+26,y+17,'#403e48',2);
+ label(c,'ЗАКРЫТО ДО',x+8,y+33,'#716363');label(c,'23:00',x+7,y+43,'#443f47',2);
+ frame(c,x+79,y+7,52,19,'#906b64','#d6bd99','#a67a6e');label(c,'ОПЕЧАТАНО',x+84,y+13,'#835f5c');
+ for(let j=0;j<14;j++)r(c,'#786760',x+79+j*3,y+32,1+(j%3?0:1),9+j%3);
+ line(c,'#9e8776',x+76,y+48,x+124,y+45);seam(c,'#73626c',[x+79,y+52],[x+93,y+46],[x+89,y+53],[x+103,y+48],[x+115,y+49]);
 }
-function insertedPhoto(c:Pen,x:number,y:number){
- paper(c,x,y,127,66,12,-4);prism(c,'#6c5c70',x+9,y+8,103,46,8,-4);prism(c,'#3f435b',x+11,y+9,99,43,7,-4);
- poly(c,'#2b3548',[[x+7,y+44],[x+22,y+31],[x+37,y+37],[x+47,y+24],[x+67,y+31],[x+87,y+18],[x+101,y+30],[x+100,y+47]]);r(c,'#8c747a',x+80,y+24,16,11);
- for(let i=0;i<4;i++)r(c,'#a0918b',x+82+i*3,y+25,1,5);label(c,'ОПИСЬ',x+9,y+53,'#685d65');
+function medicalCard(c:Pen,x:number,y:number){
+ paper(c,x,y,145,74,13,-8);r(c,'#9e8272',x+4,y+14,119,1);
+ label(c,'МЕДКАРТА',x+6,y+2,'#514952',2);label(c,'04-16 / М. А.',x+8,y+20,'#786361');
+ for(let j=0;j<4;j++)line(c,'#ab9784',x+7-j,y+32+j*6,x+72-j*2,y+27+j*6);
+ label(c,'КОНТУР',x+4,y+58,'#7e6464');r(c,'#887469',x+35,y+60,26,1);
+ // Hand-pressed irregular red stamp with the serial number visible inside.
+ const cx=x+111,cy=y+34;oval(c,'#a56561',cx,cy,16,13);oval(c,'#d5bc9b',cx,cy,14,11);
+ oval(c,'#a96e66',cx,cy,12,9);oval(c,'#d5bc9b',cx,cy,11,8);
+ label(c,'09',cx-4,cy-2,'#98625e');r(c,'#c6ad94',cx-13,cy+4,4,2);
+ r(c,'#c5ab91',cx+7,cy-8,4,2);r(c,'#8f706a',x+130,y-2,2,2);
+}
+function charmBag(c:Pen,x:number,y:number){
+ paper(c,x-8,y-3,134,74,9,-4);label(c,'ОПИСЬ / 04-16',x+1,y+1,'#746265');
+ poly(c,'#aa9c99',[[x+16,y+14],[x+104,y+10],[x+112,y+52],[x+107,y+60],[x+10,y+65]]);
+ poly(c,'#bfb1a5',[[x+18,y+16],[x+102,y+12],[x+108,y+52],[x+103,y+57],[x+16,y+62]]);
+ seam(c,'#ded0b7',[x+17,y+18],[x+74,y+13],[x+99,y+14]);seam(c,'#dcceb5',[x+17,y+58],[x+35,y+57],[x+49,y+59]);
+ oval(c,'#554e5a',x+48,y+30,8,6);oval(c,'#d4c2a8',x+48,y+30,6,4);
+ seam(c,'#77717a',[x+52,y+33],[x+58,y+39],[x+62,y+38]);
+ const pts:Point[]=[[x+58,y+33],[x+76,y+27],[x+84,y+32],[x+87,y+41],[x+83,y+44],[x+80,y+43],[x+78,y+48],[x+74,y+47],[x+70,y+53],[x+63,y+50],[x+57,y+43]];
+ poly(c,'#513e4c',pts);poly(c,'#9f4d5b',[[x+59,y+34],[x+75,y+29],[x+82,y+33],[x+84,y+39],[x+79,y+41],[x+77,y+46],[x+74,y+43],[x+69,y+48],[x+64,y+47],[x+59,y+42]]);
+ seam(c,'#c27a75',[x+60,y+35],[x+74,y+31],[x+79,y+32]);r(c,'#59434f',x+62,y+36,3,2);
+}
+function redactedFolder(c:Pen,x:number,y:number){
+ paper(c,x-3,y+9,137,61,13,-6);prism(c,'#a8866b',x,y,139,66,12,-7);
+ label(c,'ДЕЛО 04-16',x+9,y+7,'#56494d');label(c,'СТАТЬЯ',x+7,y+22,'#604d4d');
+ for(let i=0;i<5;i++)line(c,'#282a35',x+7-i%2,y+33+i,x+88+i%4,y+29+i);
+ r(c,'#7e685e',x+7,y+49,45,1);r(c,'#8f786b',x+4,y+54,61,1);r(c,'#5b5354',x+111,y+8,3,2);
 }
 function evidenceShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
  staticStrip(c,'act1-evidence-cinematic-01',W,H,0,evidenceRoom);
  const slide=p.reduced?0:Math.round((1-out(dt/579))*237-pulse(dt,440,545,784)*11),micro=p.reduced?0:snap(pulse(dt,480,549,752)*3);
  const x=134+slide,y=52+micro;
- if(p.evidence==='thermal')thermalStrip(c,x,y);
- else if(p.evidence==='charm')insertedPhoto(c,x,y);
- else{
-  insertedPhoto(c,x-29,y+7);paper(c,x,y,137,71,15,-9);
-  label(c,'КАРТА СМЕНЫ',x+9,y+6,'#635166');label(c,'РАЙОН-9',x+81,y+10,'#9b756f');
-  for(let i=0;i<8;i++){const y0=y+16+i*5,xx=x+10-Math.round(i*.8);line(c,'#a28a82',xx,y0,xx+100,y0-6);}
-  line(c,'#a48a80',x+20,y+14,x+10,y+52);line(c,'#a48a80',x+83,y+11,x+73,y+52);
-  label(c,'КОПИЯ',x+66,y+56,'#9a635f');seam(c,'#6e5c77',[x+11,y+52],[x+28,y+44],[x+23,y+55],[x+34,y+52],[x+43,y+48],[x+38,y+54],[x+57,y+52]);
-  r(c,'#8e7e76',x+108,y+59,2,1);r(c,'#8e7e76',x+111,y+58,2,1);
- }
+ if(p.evidence==='receipt'||p.evidence==='thermal')receipt(c,x,y);
+ else if(p.evidence==='charm')charmBag(c,x,y);
+ else if(p.evidence==='medical')medicalCard(c,x,y);
+ else redactedFolder(c,x,y);
  // Follow the sheet with an actual reaching forearm, then let the sleeve
  // withdraw beyond the top-right edge. No detached wedge riding the corner.
  if(!p.reduced&&dt<670){
@@ -343,10 +411,12 @@ function memoryShot(c:Pen,kind:CutFlash,t:number,reduced:boolean){
   backpack(c,184,65);
  }else if(kind==='backpack'){backpack(c,157,53);glow(c,'#c07260',155,90,58,49,.12);}
  else{
-  // An offset photographic negative of cotton and a tiny swallow of paper. This is deliberately muted.
-  poly(c,'#99817e',[[119,118],[125,73],[139,61],[146,41],[155,45],[155,60],[170,58],[177,42],[185,48],[182,72],[195,81],[199,109],[179,124],[150,126]]);
-  poly(c,'#b7a395',[[132,110],[134,90],[143,79],[151,72],[162,70],[169,71],[179,80],[184,101],[175,114],[153,118]]);
-  r(c,'#615c70',145,92,4,4);r(c,'#615c70',169,91,4,4);r(c,'#655965',155,101,5,2);r(c,'#796375',169,59,11,2);line(c,'#997e89',170,59,181,72);
+  // The same unidentifiable melted fob as the evidence bag; inverted stock, no figurative face.
+  oval(c,'#b4a69f',125,72,19,14);oval(c,'#59556c',125,72,15,10);
+  seam(c,'#c1aca5',[138,81],[147,91],[157,88]);
+  poly(c,'#978393',[[145,78],[174,65],[188,68],[200,85],[196,99],[189,100],[184,108],[180,105],[172,121],[157,119],[144,108],[139,92]]);
+  poly(c,'#c0afb0',[[148,80],[174,70],[185,73],[193,86],[190,95],[181,98],[181,102],[174,100],[168,111],[160,113],[149,103],[144,90]]);
+  r(c,'#665c70',149,84,6,4);seam(c,'#938398',[161,101],[169,96],[181,92],[187,87]);
  }
  if(!reduced){
   // A few spatially bounded bands, once per cue. No full-field strobe between variants.

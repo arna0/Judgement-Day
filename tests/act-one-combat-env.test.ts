@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCombat,advanceCombatRoom,combatTotals,retryCombat,stepCombat,rehydrateCombat,canGuardSee,COMBAT_ROOMS} from '../src/act-one-combat.ts';
+import {createCombat,advanceCombatRoom,combatTotals,retryCombat,stepCombat,rehydrateCombat,canGuardSee,combatInteraction,COMBAT_ROOMS} from '../src/act-one-combat.ts';
 import type {CombatChip,CombatState,CombatEvent,CombatInput} from '../src/act-one-combat.ts';
 import {createEnv,stepEnv,envInteraction,envInteract,environmentPrompt,doorOccludes,isSteamObscured} from '../src/act-one-env.ts';
 import {paintCombatEnvironment,paintCombatEnvironmentFront} from '../src/act-one-env-art.ts';
@@ -49,7 +49,7 @@ test('a chest-high throw hits the closed door before the guard, creates a noise 
  const s=room(2),d=s.env.doors[0],q=s.env.props[0],g=s.guards[0];s.guards=[g];g.x=d.x+21;
  s.player.x=q.x;s.player.y=184;assert.equal(envInteraction(s),'pickup');assert.match(environmentPrompt(s)!.label,/бутылку/);
  const out:CombatEvent[]=[];envInteract(s,'pickup',out);assert.equal(s.env.held,q.id);
- assert.match(environmentPrompt(s)!.label,/Q/);out.push(...envTick(s,{aimX:1,aimY:0},true));
+ assert.match(environmentPrompt(s)!.label,/^\[F\]/);out.push(...envTick(s,{aimX:1,aimY:0},true));
  assert.equal(q.state,'flying');assert.ok(q.angle!==0);assert.equal(s.env.held,null);
  for(let i=0;i<65;i++)out.push(...envTick(s));
  assert.ok(out.some(e=>e.type==='prop-throw'));const impact=out.find(e=>e.type==='prop-break');
@@ -57,9 +57,9 @@ test('a chest-high throw hits the closed door before the guard, creates a noise 
  assert.ok(!out.some(e=>e.type==='prop-hit'));assert.equal(g.stunTicks,0);
  assert.equal(g.mode,'investigate');assert.equal(g.lastX,impact.x);assert.notEqual(g.lastX,s.player.x);
 });
-test('Q throw can stagger an unarmored guard for two world seconds or knock the heavy shield open at the head',()=>{
+test('F throw can stagger an unarmored guard for two world seconds or knock the heavy shield open at the head',()=>{
  for(const kind of ['marksman','warden'] as const){
-  const s=room(2),d=s.env.doors[0],q=s.env.props[0],g=s.guards.find(v=>v.kind===kind)!;
+  const s=room(kind==='warden'?3:2),d=s.env.doors[0],q=s.env.props.find(p=>p.kind==='bottle')!,g=s.guards.find(v=>v.kind===kind)!;
   s.guards=[g];d.state='open';g.x=260;g.y=184;g.facing=-1;
   s.player.x=q.x;s.player.y=184;const out:CombatEvent[]=[];envInteract(s,'pickup',out);s.player.x=229;
   for(let j=0;j<17;j++)out.push(...envTick(s,{aimX:1,aimY:-.13},j===0));
@@ -69,7 +69,7 @@ test('Q throw can stagger an unarmored guard for two world seconds or knock the 
  }
 });
 test('throw from a crouch can bounce off the shield; prop stuns and headweakness do not ignore its facing',()=>{
- const s=room(2),q=s.env.props[0],g=s.guards.find(v=>v.kind==='warden')!;s.guards=[g];
+ const s=room(3),q=s.env.props.find(p=>p.kind==='bottle')!,g=s.guards.find(v=>v.kind==='warden')!;s.guards=[g];
  s.env.doors[0].state='open';g.x=260;g.facing=-1;s.player.x=q.x;s.player.y=184;s.player.crouched=true;
  const out:CombatEvent[]=[];envInteract(s,'pickup',out);s.player.x=232;
  for(let j=0;j<21;j++)out.push(...envTick(s,{aimX:1,aimY:0},j===0));
@@ -105,7 +105,7 @@ test('actual controller: shutter stun → Chrono → a returned shot reaches the
   const s=createCombat(chip),log:CombatEvent[]=[];
   const step=(i:Partial<CombatInput>={})=>{const e=stepCombat(s,i);log.push(...e);assert.notEqual(s.status,'slip','must win without rewinding');if(e.some(q=>q.type==='exit'))advanceCombatRoom(s);return e;};
   const until=(where:()=>boolean,ctrl:Partial<CombatInput>|(()=>Partial<CombatInput>),limit=500)=>{for(let i=0;i<limit&&!where();i++)step(typeof ctrl==='function'?ctrl():ctrl);assert.ok(where(),'reach next stage with ordinary input');};
-  until(()=>s.room===2,()=>{const x=s.player.x,r=COMBAT_ROOMS[s.room];return {right:true,crouch:s.room===0&&x>118&&x<169,dash:s.room===1&&x>207&&x<215,interact:x>=r.exitX-25};},1100);
+  until(()=>s.room===2,()=>{const x=s.player.x,r=COMBAT_ROOMS[s.room];return {right:true,crouch:s.room===0&&x>118&&x<169,dash:s.room===1&&x>207&&x<215,interact:combatInteraction(s)==='open-door'||x>=r.exitX-25};},1100);
   until(()=>s.player.x>=131,{right:true});until(()=>!!s.panel?.disabled,{interact:true});step();
   until(()=>s.player.x>=154,{right:true});step({interact:true});step();assert.equal(s.env.held,'loose-2-0');
   until(()=>s.player.x>=200,{right:true});step({attack:true,aimX:1,aimY:0});

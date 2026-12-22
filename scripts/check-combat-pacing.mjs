@@ -2,16 +2,17 @@
 // A repeatable, input-earned encounter state is restored just before the marksman's
 // telegraph. All visible FX and subsequent combat are produced by the normal client.
 import assert from 'node:assert/strict';
+import {installFilterRoom} from './filter-room-fixture.mjs';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';import {resolve,dirname} from 'node:path';import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
-import {createCombat,stepCombat,advanceCombatRoom,COMBAT_ROOMS} from '../src/act-one-combat.ts';
+import {createCombat,stepCombat,advanceCombatRoom,combatInteraction,COMBAT_ROOMS} from '../src/act-one-combat.ts';
 const file=resolve(process.env.JD_HTML||'dist/Judgement-Day-Cassette-I.html'),source=createHash('sha256').update(await readFile(file)).digest('hex'),u=pathToFileURL(file);u.search='?test=expanded';
 function encounter(chip){
  const s=createCombat(chip);
  const step=i=>{const e=stepCombat(s,i);assert.notEqual(s.status,'slip');if(e.some(e=>e.type==='exit'))advanceCombatRoom(s)};
  const until=(f,ctrl,n=900)=>{for(let i=0;i<n&&!f();i++)step(typeof ctrl==='function'?ctrl():ctrl);assert(f())};
- until(()=>s.room===2,()=>{const x=s.player.x;return {right:true,crouch:s.room===0&&x>118&&x<169,dash:s.room===1&&x>207&&x<215,interact:x>=COMBAT_ROOMS[s.room].exitX-25}},1100);
+ until(()=>s.room===2,()=>{const x=s.player.x;return {right:true,crouch:s.room===0&&x>118&&x<169,dash:s.room===1&&x>207&&x<215,interact:s.room===0&&combatInteraction(s)==='open-door'||x>=COMBAT_ROOMS[s.room].exitX-25}},1100);
  until(()=>s.player.x>=131,{right:true});until(()=>s.panel.disabled,{interact:true});step({});
  until(()=>s.player.x>=154,{right:true});step({interact:true});step({});until(()=>s.player.x>=200,{right:true});step({attack:true,aimX:1,aimY:0});
  const g=s.guards.find(g=>g.id==='relay-02');until(()=>g.mode==='windup'&&g.timer<=7,{},160);return s;
@@ -19,10 +20,10 @@ function encounter(chip){
 const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM||'/tmp/chromium',args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
 async function measure(chip){
  const cx=await b.newContext({offline:true,viewport:{width:1152,height:648},deviceScaleFactor:1,reducedMotion:'no-preference'}),p=await cx.newPage(),err=[];p.on('pageerror',e=>err.push(e.message));
- const c=encounter(chip);await p.addInitScript(v=>localStorage.setItem('judgement-day:cassette-1:v1',v),JSON.stringify({v:1,chip,chapter:'heat',streetX:1010,news:false,pack:false,ada:true,honesty:0,truth:false,combat:c,elapsed:1500}));
+ const c=encounter(chip);await installFilterRoom(p,c,{elapsed:1500});
  const state=()=>p.evaluate(()=>window.judgementCassette),wait=fn=>p.waitForFunction(fn,null,{polling:'raf',timeout:4300});
  try{
-  await p.goto(u.href,{waitUntil:'domcontentloaded'});await wait(()=>!!window.judgementCassette?.combat);await p.keyboard.down('KeyK');
+  await p.goto(u.href,{waitUntil:'domcontentloaded'});await wait(()=>!!window.judgementCassette?.combat);await p.keyboard.down('ShiftLeft');
   await p.evaluate(()=>{
    const gap=[],tot={chrono:0,maxBullets:0,maxCasings:0,maxMarks:0,maxShocks:0};let last,done,events=new Set();
    window.__jdRealLoad=new Promise(r=>done=r);
@@ -44,10 +45,10 @@ async function measure(chip){
   await wait(()=>{const c=window.judgementCassette.combat;return c.projectiles.some(v=>v.owner==='relay-02'&&!v.reflected&&v.x-c.player.x<29)});
   await p.mouse.click(r.x+((shooter.x-Math.floor(c.player.x-150))*r.width/384),r.y+(shooter.y-18)*r.height/216);
   await wait(()=>window.judgementCassette.events.some(e=>e.type==='parry'));await p.keyboard.down('KeyD');
-  await wait(()=>{const c=window.judgementCassette.combat;return c.guards.find(g=>g.id==='relay-shield').x-c.player.x<59});await p.keyboard.press('ShiftLeft');
-  await wait(()=>window.judgementCassette.combat.player.x>=354);await p.keyboard.up('KeyK');
+  await wait(()=>{const c=window.judgementCassette.combat;return c.guards.find(g=>g.id==='relay-shield').x-c.player.x<59});await p.keyboard.press('KeyQ');
+  await wait(()=>window.judgementCassette.combat.player.x>=354);await p.keyboard.up('ShiftLeft');
   await wait(()=>window.judgementCassette.combat.player.x>=362);await p.keyboard.up('KeyD');
-  let s=await state();const heavy=s.combat.guards.find(g=>g.id==='relay-shield');await aimAt(heavy.x,heavy.y-20);await p.keyboard.press('KeyQ');
+  let s=await state();const heavy=s.combat.guards.find(g=>g.id==='relay-shield');await aimAt(heavy.x,heavy.y-20);await p.keyboard.press('KeyF');
   await aimAt(388,166);await p.mouse.down();await p.mouse.up();
   const data=await p.evaluate(()=>window.__jdRealLoad);assert.deepEqual(err,[]);assert(data.events.includes('parry')&&data.events.includes('hit')&&data.events.includes('dash'),'real returning shot and slide during sample');assert(data.chrono>50);return {chip,...data};
  }finally{await cx.close()}

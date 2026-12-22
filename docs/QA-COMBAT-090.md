@@ -1,5 +1,7 @@
 # Act I combat overhaul 0.9.0
 
+**Historical 0.9.0 snapshot.** Current 0.9.1 controls: Q slide, hold Shift/RMB for Chrono, F throw, E interact.
+
 ## Scope
 Expanded Cassette I only; classic compatibility and Act II routes retained. A/D walk, W/Space jump (including wall rebound), Shift slide, LMB/J directed attack, RMB/K hold Chrono, E interact/pick up, Q throw. The calm street keeps its original character stance and art.
 

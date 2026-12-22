@@ -1,5 +1,5 @@
 // Independent, fresh-save smoke: no state injection, canvas forging or room shortcut.
-// JS hooks only the display clock. Q, E, LMB, jumps, Tab and both confirmation clicks
+// JS hooks only the display clock. F, E, LMB, jumps, Tab and both confirmation clicks
 // all go through the offline client's real controls. JD_OUTPUT may preserve the frames.
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
@@ -26,14 +26,14 @@ try{
   const b=await page.locator('#a1-screen').boundingBox();await page.mouse.move(b.x+(x-cam)*b.width/384,b.y+y*b.height/216)};
  await raf(1);await key('Enter');await dialogue('interrupt');await key('Digit2');await dialogue('implant');await key('Digit1');
  await walk(s=>s.chapter==='street'&&s.x>=668,550);await key('KeyE');
- for(let i=0;i<8&&!await page.locator('#a1-choice-promise').count();i++)await key('Enter');
+ for(let i=0;i<24&&!await page.locator('#a1-choice-promise').count();i++)await key('Enter');
  await key('Digit2');await dialogue('street');await walk(s=>s.x>=1004,500);await key('KeyE');
  await wait(s=>s.chapter==='heat',240,4);
  const q0=(await read()).combat.env.props[0];assert.equal(q0.kind,'bottle');
  await walk(s=>Math.abs(s.combat.player.x-q0.x)<=10,180);await raf(1);
  assert.match(await page.locator('#a1-cue').innerText(),/бутылк/);await key('KeyE');
  assert.equal((await read()).combat.env.held,q0.id);
- await aim(93,183);await key('KeyQ');
+ await aim(93,183);await key('KeyF');
  let s=await wait(s=>s.combat.env.props[0].state==='spent',120,1);
  assert(s.events.some(e=>e.type==='prop-throw'));assert(s.events.some(e=>e.type==='prop-break'));
  assert(!s.events.some(e=>e.type==='dash'));assert(s.combat.env.noises.length>0);await snap('workshop-bottle');
@@ -46,12 +46,10 @@ try{
  await page.getByRole('button',{name:'Да, начать комнату заново',exact:true}).click();await raf(1);
  s=await read();assert(!s.lock&&s.chapter==='heat'&&s.combat.room===0);assert.equal(s.combat.env.valves[0].spent,false);
  assert(s.combat.env.props.every(q=>q.state==='floor'));assert.equal(s.combat.env.noises.length,0);
- await page.keyboard.down('KeyD');await wait(s=>s.combat.player.x>66,110,1);await key('Space');
- await wait(s=>s.combat.player.grounded&&s.combat.player.y===151,90,1);await key('Space');
- await wait(s=>s.combat.player.grounded&&s.combat.player.y===124&&s.combat.player.x>=208,120,1);
- await page.keyboard.up('KeyD');await raf(1);
+ const door=s.combat.env.doors[0];assert.equal(door.y,184);
+ await walk(s=>s.combat.player.x>=door.x-16,250);await raf(2);
  assert.match(await page.locator('#a1-cue').innerText(),/тихо открыть/i);await snap('workshop-closed-leaf');
  await key('KeyE');s=await read();assert.equal(s.combat.env.doors[0].state,'open');assert(s.events.some(e=>e.type==='door-open'));
  assert.equal(s.combat.env.doors[0].victims.length,0);assert.equal(s.combat.env.noises.length,0);assert.deepEqual(errors,[]);
- console.log('Offline browser from fresh save: E pickup, Q pointer throw and impact/noise, LMB valve + steam, Tab confirmed reset and E silent upper partition verified. No page exceptions.');
+ console.log('Offline browser from fresh save: E pickup, F pointer throw and impact/noise, LMB valve + steam, Tab confirmed reset and E silent ground-floor partition verified. No page exceptions.');
 }finally{await browser.close();}
