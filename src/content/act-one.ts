@@ -79,6 +79,12 @@ export const interactionLines={
 export const adaOptions=tape.choices.ada as readonly {id:'pressure'|'promise'|'family';label:string;tone:'red'|'neutral'|'memory'}[];
 export type AdaChoice=typeof adaOptions[number]['id'];
 export function adaLines(id:AdaChoice){return lines('ada/'+id)}
+/** Re-visiting Ada acknowledges the player's own words. No new favour, stat or item. */
+export function adaAftermath(route:AdaChoice|null|undefined){return lines('ada/revisit-'+(route??'archive'))}
+export const routeBeatIds=['gallery-check','gallery-upper','gallery-lower','distribution-check','distribution-upper','distribution-lower'] as const;
+export type A1RouteBeat=typeof routeBeatIds[number];
+/** Each beat follows one physical action. Viewing its transcript never sets a switch. */
+export function routeLines(id:A1RouteBeat):readonly A1Line[]{return lines(id)}
 export function adaOutcome(id:AdaChoice){return {keyCard:true,honesty:id==='family'?1:0,glitch:id==='family',trust:id==='pressure'?'afraid':'willing'} as const}
 export const storyMarkers={
   news:{kind:'optional',label:'[E] Вестник',title:'Уличный терминал',record:'Сводка о списанных имплантах 4-й роты.'},
@@ -98,9 +104,15 @@ export const roomHints=[
   {id:'watch',title:'Коридор наблюдения',hints:[
     {id:'dash',key:'Q',label:'Подкат',text:'[Q] Подкат'},
     {id:'chrono',key:'ПКМ / SHIFT',label:'Хроно-синапс',text:'[ПКМ/SHIFT] Хроно'}]},
+  {id:'gallery',title:'Сервисная галерея',hints:[
+    {id:'gallery-file',key:'E',label:'Проверить маршрут ящика',text:'[E] Архив К-04'},
+    {id:'gallery-route',key:'E',label:'Подтвердить один путь',text:'Верх: выключить камеры и дроны. Низ: ручной допуск.'}]},
   {id:'switchboard',title:'Щитовая',hints:[
     {id:'drop',key:'S + SPACE',label:'Спуск с мостика',text:'[S+SPACE] Вниз'},
     {id:'evidence',key:'E',label:'Квитанция приёмки',text:storyMarkers.log.label}]},
+  {id:'distribution',title:'Распределитель',hints:[
+    {id:'distribution-line',key:'E',label:'Проверить отправление К-04',text:'[E] Ремонтная линия'},
+    {id:'distribution-route',key:'E',label:'Подтвердить путь к котельной',text:'Верх: выключить камеры и дроны. Низ: ручной допуск.'}]},
   {id:'boiler',title:'Котельная',hints:[
     {id:'core',key:'ЛКМ / J',label:'Обойти щит',text:'Не в лоб'},
     {id:'memory',key:'E',label:'Личная вещь',text:storyMarkers.charm.label}]},
@@ -111,6 +123,14 @@ export function retryLines(index:number){return lines('rewind/'+(Math.max(0,Math
 export type A1Stats=Readonly<{kills:number;stuns:number;retries:number;hasLog:boolean;hasCharm:boolean;honesty:number}>;
 /** Internal routing keys kept for reader compatibility. No judgement appears on Cassette I. */
 export type ReviewBranch='execution'|'discrepancy'|'unresolved';
+type StationChoice='upper'|'lower'|null;
+/** Recall only actions actually committed, independently of evidence or the
+ * implant selected. Old four-room cassettes have neither choice to recall. */
+export function routeReview(gallery:StationChoice,distribution:StationChoice):readonly A1Line[]{
+  if(!gallery&&!distribution)return [];
+  return [...lines('route-review/open'),...(gallery?lines('route-review/gallery-'+gallery):[]),
+    ...(distribution?lines('route-review/distribution-'+distribution):[]),...lines('route-review/close')];
+}
 export const familyQuestion=lines('family');
 export const familyOptions=tape.choices.family as readonly {id:'truth'|'private';label:string;truth:boolean}[];
 export const familyReply=(truth:boolean)=>lines(truth?'family-truth':'family-private');

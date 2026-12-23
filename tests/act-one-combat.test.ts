@@ -5,8 +5,8 @@ import type { CombatState, CombatInput } from '../src/act-one-combat.ts';
 const ticks=(s:CombatState,n:number,i:Partial<CombatInput>={})=>Array.from({length:n},()=>stepCombat(s,i)).flat();
 const tap=(s:CombatState,i:Partial<CombatInput>)=>{stepCombat(s,{});return stepCombat(s,i)};
 function next(s:CombatState){if(s.room===0&&!s.stealthPass&&s.guards.some(g=>g.mode!=='down')){s.player.x=138;stepCombat(s,{crouch:true})}s.player.x=COMBAT_ROOMS[s.room].exitX;s.player.y=COMBAT_ROOMS[s.room].floor;s.player.vy=0;tap(s,{interact:true});return advanceCombatRoom(s)}
-test('four staged rooms, independent mutable runs and deterministic 60 Hz input',()=>{
- assert.deepEqual(COMBAT_ROOMS.map(r=>r.guards.length),[1,1,2,1]);
+test('four legacy rooms plus two extended service sectors, independent mutable runs and deterministic 60 Hz input',()=>{
+ assert.deepEqual(COMBAT_ROOMS.map(r=>r.guards.length),[1,1,2,1,3,3]);
  const a=createCombat('quiet'),b=createCombat('quiet');
  for(let i=0;i<110;i++){const input={right:true,crouch:i>68,jump:i===23,chrono:i>65};assert.deepEqual(stepCombat(a,input),stepCombat(b,input))}
  assert.deepEqual(a,b);a.guards[0].hp=0;assert.notEqual(b.guards[0].hp,0);
@@ -71,7 +71,8 @@ function routeInputs(s:CombatState,collect=true):Partial<CombatInput>{
  const i:Partial<CombatInput>={},p=s.player,g=s.guards[0],room=s.room;
  const movement=(dir:number)=>{if(dir>0)i.right=true;else if(dir<0)i.left=true};
  if(room<3){i.right=true;
-  if(room===0){i.crouch=s.chip==='quiet'&&p.x>180&&p.x<275;const dx=(g.x-p.x)*p.facing;i.attack=dx>18&&dx<25&&g.mode!=='down';if(i.attack){i.aimX=g.x-p.x;i.aimY=(g.y-16)-(p.y-(p.crouched?9:16))}}
+  if(room===0){i.crouch=s.chip==='quiet'&&p.x>127&&p.x<168;
+   if(g.mode!=='down'&&Math.abs(g.x-p.x)<=27){i.right=false;i.left=false;i.attack=!(s.held&4)&&(p.attackPhase==='idle'||p.attackPhase==='recovery');i.aimX=g.x-p.x;i.aimY=(g.y-16)-(p.y-(p.crouched?9:16))}}
   if(room===1)i.dash=p.x>207&&p.x<215;
   if(room===2){i.jump=p.grounded&&[[61,90],[132,153],[255,280],[430,456]].some(([a,b])=>p.x>=a&&p.x<=b);
    if(collect&&!s.trial.evidence&&Math.abs(p.x-557)<15&&Math.abs(p.y-118)<14)i.interact=true}

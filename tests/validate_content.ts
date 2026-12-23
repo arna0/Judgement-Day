@@ -39,7 +39,7 @@ test('the opening names the archive and establishes the failing eye, not the cha
   assert.equal(CASE_ID,'filter-04-16');
   assert.deepEqual(prologueCaptions,['АРХИВ // ДЕЛО № 04-16','КАССЕТА I — ПЕРВИЧНАЯ БЕСЕДА','ЗАПИСЬ НАЧАТА']);
   assert.equal(prologueCaptions.length*sceneTimes.prologueCardMs,15_000);
-  assert.equal(introLines.length,5);assert.match(introLines.at(-1)!.text,/комендантский час/iu);
+  assert.equal(introLines.length,13);assert.match(introLines.at(-1)!.text,/комендантский час/iu);
   assert.match(words(introLines),/три месячных пайка/iu);
   assert.doesNotMatch([...prologueCaptions,words(introLines)].join(' '),oldVerdict);
   assert.equal(interruptWindowMs,3000);assert.deepEqual(interruptChoices.map(c=>c.id),['mine','notMine','silence']);
@@ -47,7 +47,7 @@ test('the opening names the archive and establishes the failing eye, not the cha
   assert.match(words(interruptLines('notMine')), /списанный армейский фильтр/iu);
   assert.match(words(interruptLines('silence')), /медкарту/iu);
   assert.deepEqual(implantCards.map(c=>c.id).sort(),['force','quiet']);
-  assert.equal(medicalLead.length,1);
+  assert.equal(medicalLead.length,5);
 });
 
 test('author pacing hides control syntax, preserves archive brackets, and honours exact pause / slow holds',()=>{
@@ -90,7 +90,7 @@ test('receipt, time of access and personal memory cannot masquerade as the forme
   assert.doesNotMatch(words(interactionLines.log),/22:47|21:14|21:19|К.?17|активац|дистанцион/ui);
   assert.equal(storyMarkers.log.kind,'evidence');assert.equal(storyMarkers.charm.kind,'memory');assert.notEqual(storyMarkers.log.id,storyMarkers.charm.id);
   assert.match(storyMarkers.charm.title,/красный брелок/iu);
-  assert.deepEqual(roomHints.map(r=>r.title),['Шлюз','Коридор наблюдения','Щитовая','Котельная']);
+  assert.deepEqual(roomHints.map(r=>r.title),['Шлюз','Коридор наблюдения','Сервисная галерея','Щитовая','Распределитель','Котельная']);
   const hints=roomHints.flatMap(r=>r.hints);assert.equal(new Set(hints.map(h=>h.id)).size,hints.length);
   assert.equal(hints.find(h=>h.id==='dash')?.key,'Q');assert.equal(hints.find(h=>h.id==='throw')?.key,'F');
   assert.match(hints.find(h=>h.id==='chrono')!.key,/SHIFT/u);
@@ -116,7 +116,7 @@ test('all review combinations: independent physical evidence, personal acknowled
     assert.equal(p.stats.kills,kills);assert.equal(p.stats.stuns,2);assert.equal(p.stats.retries,3);
     assert.equal(/накладн|№88/iu.test(l),hasLog);assert.equal(/брелок/iu.test(l),hasCharm);
     assert.equal(/не любила красный/iu.test(l),hasCharm&&truth);assert.equal(/Мусор с пола/iu.test(l),hasCharm&&!truth);
-    assert.equal(familyReview(s,truth).length,hasCharm?2:0);
+    assert.equal(familyReview(s,truth).length,hasCharm?(truth?6:5):0);
     if(!kills&&!hasLog)assert.match(l,/останется прочерк/iu);
     if(kills)assert.match(l,/А она закончилась\?/u);
     assert.match(p.subtitle,/ФИЛЬТР/u);assert.doesNotMatch([p.stamp,p.vector,p.note,l].join(' '),oldVerdict);

@@ -94,7 +94,7 @@ export function paintGuard(c:Pen,g:CombatGuard,camera:number,worldTick:number,re
  if(x< -29||x>414)return;
  if(g.body?.state==='airborne'){airborne(c,g,p,x,y,reduced);return;}
  if(g.mode==='down'||g.stunTicks>0||g.body?.state==='sliding'||g.body?.state==='prone'){down(c,g,p,x,y,g.mode!=='down');return}
- const moving=(g.mode==='patrol'&&g.timer<=0)||(g.mode==='investigate'&&g.lookDelay<=0&&Math.abs(g.lastX-g.x)>12)||(g.mode==='alert'&&baton&&Math.abs(g.lastX-g.x)>16);
+ const moving=g.walking===true||(g.mode==='patrol'&&g.timer<=0)||(g.mode==='investigate'&&g.lookDelay<=0&&Math.abs(g.lastX-g.x)>12)||(g.mode==='alert'&&baton&&Math.abs(g.lastX-g.x)>16);
  const t=reduced?0:Math.floor(g.poseTime/(g.mode==='alert'?4:8))%6;
  const stride=moving?[-2,-1,1,2,1,-1][t]:0,lift=moving&&!reduced&&(t===1||t===4)?1:0;
  const gy=(heavy?-22:-21)+(moving&&(t===2||t===5)?1:0),lean=warning&&baton?2:0;

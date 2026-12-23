@@ -14,11 +14,15 @@ const validBeat=(x:unknown):x is SavedBeat=>x==='street'||x==='heat'||x==='escap
 const parse=(raw:string|null):unknown=>{try{return raw&&raw.length<750000?JSON.parse(raw):null}catch{return null}};
 function validCombat(x:unknown):x is CombatState{
  if(!rec(x)||!Number.isInteger(x.room)||Number(x.room)<0||Number(x.room)>=COMBAT_ROOMS.length||!validChip(x.chip))return false;
+ if(x.extendedRoute!==undefined&&typeof x.extendedRoute!=='boolean')return false;
+ if(Number(x.room)>3&&x.extendedRoute!==true)return false;
+ const progress=x.routeProgress;
+ if(progress!==undefined&&(!rec(progress)||typeof progress.checked!=='boolean'||!(progress.confirmed===null||progress.confirmed==='upper'||progress.confirmed==='lower')||!progress.checked&&progress.confirmed!==null))return false;
  const p=x.player;
  if(!rec(p)||!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isFinite(p.vx)||!Number.isFinite(p.vy)||!Array.isArray(p.attackTargets)||!Array.isArray(x.guards)||!Array.isArray(x.projectiles)||!Array.isArray(x.seenHints)||!rec(x.hintTicks)||!Array.isArray(x.cleared)||x.cleared.length>COMBAT_ROOMS.length||!rec(x.trial))return false;
  if(x.guards.some(g=>!rec(g)||typeof g.id!=='string'||!Number.isFinite(g.x)||!Number.isFinite(g.y))||x.projectiles.some(b=>!rec(b)||!Number.isFinite(b.x)||!Number.isFinite(b.y)))return false;
  if(!['playing','slip','exit','complete'].includes(String(x.status)))return false;
- return [x.trial,...x.cleared].every(r=>rec(r)&&Number.isFinite(r.kills)&&Number.isFinite(r.knockouts)&&typeof r.evidence==='boolean'&&typeof r.charm==='boolean');
+ return [x.trial,...x.cleared].every(r=>rec(r)&&Number.isFinite(r.kills)&&Number.isFinite(r.knockouts)&&typeof r.evidence==='boolean'&&typeof r.charm==='boolean'&&((r.routeSector===undefined&&r.routeAccess===undefined)||(x.extendedRoute===true&&(r.routeSector===4||r.routeSector===5)&&(r.routeAccess==='upper'||r.routeAccess==='lower'))));
 }
 export function readFilterCheckpoint(raw:string|null):FilterCheckpoint|null{
  const a=parse(raw);if(!rec(a)||a.v!==2||a.caseId!==FILTER_CASE_ID||!validChip(a.chip)||!validBeat(a.chapter))return null;
@@ -30,7 +34,7 @@ export function readFilterCheckpoint(raw:string|null):FilterCheckpoint|null{
 export function readArchiveEntry(raw:string|null):ArchiveEntry|null{
  const a=parse(raw);if(!rec(a)||a.v!==1||!validChip(a.chip)||!validBeat(a.chapter))return null;
  if(a.chapter==='street')return {chip:a.chip,chapter:a.chapter,room:0,cleared:[],completed:false,witnessed:a.ada===true,hadOldLog:false,hadOldCharm:false};
- const c=a.combat;if(!validCombat(c))return null;
+ const c=a.combat;if(!validCombat(c)||c.room>3)return null;
  const lines=[...c.cleared,c.trial],completed=a.chapter==='escape'||a.chapter==='protocol';
  return {chip:a.chip,chapter:a.chapter,room:c.room,completed,witnessed:a.ada===true,hadOldLog:lines.some(r=>r.evidence),hadOldCharm:lines.some(r=>r.charm),
   cleared:c.cleared.slice(0,c.room).map(r=>({kills:count(r.kills),knockouts:count(r.knockouts)}))};

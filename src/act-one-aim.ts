@@ -9,6 +9,6 @@ export function keyboardDirection(x:number,y:number,facing:-1|1){
  const length=Math.hypot(x,y);
  return !Number.isFinite(length)||length<.001?{aimX:facing,aimY:0}:{aimX:x/length,aimY:y/length};
 }
-export function aimAtPoint(at:AimPoint,cameraX:number,x:number,feetY:number,crouched:boolean,facing:-1|1){
- return keyboardDirection(at.x+cameraX-x,at.y-(feetY-(crouched?9:16)),facing);
+export function aimAtPoint(at:AimPoint,cameraX:number,x:number,feetY:number,crouched:boolean,facing:-1|1,originOffsetY=crouched?9:16){
+ return keyboardDirection(at.x+cameraX-x,at.y-(feetY-originOffsetY),facing);
 }

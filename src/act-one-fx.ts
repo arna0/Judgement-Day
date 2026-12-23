@@ -270,6 +270,14 @@ type BedMotor={wave:OscillatorNode;gain:GainNode;step:number};
 export type ActOneAmbience={lamp?:boolean;drone?:number;rain?:number;tape?:number;paused?:boolean;clockMs?:number};
 const BEDS={lamp:{type:'triangle',hz:51,volume:.048},drone:{type:'sine',hz:104,volume:.092},synapse:{type:'triangle',hz:91,volume:.050}} as const;
 const audioFinite=(v:number)=>Number.isFinite(v)?clamp01(v):0;
+/** Restrained text cadence: distinct textures rather than synthetic spoken dialogue.
+ * Punctuation (and therefore authored silent pauses) never makes a sound. */
+export function dialogueCadence(speaker:string,letter:string,index:number){
+ if(!/[а-яёa-z]/iu.test(letter))return null;
+ const base=speaker==='Марат'?107:speaker==='Воронова'?167:speaker==='Ада'?193:speaker==='Терминал'?374:speaker==='Дочь'?252:142;
+ const variation=1+((index%7)-3)*.018;
+ return {frequency:base*variation,gain:speaker==='Терминал'?.029:.038,length:speaker==='Терминал'?.027:.046};
+}
 /** Entirely local synthesized cassette foley. No fetch, no ambient autoplay and no effect on gameplay. */
 export class ActOneAudio {
   private context:AudioContext|null=null;
@@ -443,6 +451,11 @@ export class ActOneAudio {
       try{voice.source.stop();}catch{/* ended or never scheduled */}
       this.release(voice);
     }
+  }
+  syllable(speaker:string,letter:string,index:number):void{
+    const c=this.context,v=dialogueCadence(speaker,letter,index);
+    if(!v||!this.armed||!c||!this.mix||c.state!=='running'||this.muted||this.paused||this.volume<=0||this.voices.size>7)return;
+    try{this.sound(0,v.length,v.gain,v.frequency,v.frequency*.87,'triangle',.006)}catch{/* optional audio */}
   }
   resetCombo():void{this.comboTick=-1000;this.comboRun=0}
   /** This accent belongs to combat contacts only, never the next cinematic cue. */
