@@ -422,9 +422,6 @@ function deck(c: Ink, t: number, p: Scene) {
   c.restore();
 }
 
-export { exterior as drawInterviewExterior, lamp as drawInterviewLamp, marat as drawInterviewMarat, doctor as drawInterviewDoctor, deck as drawInterviewDeck };
-export type { Scene as NeonInterviewScene };
-
 export function renderNeonInterview(c: CanvasRenderingContext2D, p: Scene): void {
   const t = p.reduced ? 0 : Math.max(0, Number.isFinite(p.ms) ? p.ms : 0);
   const talk = p.reduced ? 0 : Math.max(0, Math.min(3, Math.floor(p.talk)));

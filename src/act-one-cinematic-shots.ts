@@ -1,24 +1,19 @@
 /**
  * Expanded Cassette I camera grammar at native 320 × 180 pixels.
- * Uses the authentic hand-crafted character models from `neon-interview.ts`
- * (zero mismatched procedural faces) framed into distinct cinematic angles:
- * OTS Doctor, OTS Marat, Desk Confrontation, and Rainy Window Reflection.
+ * Preserves 100% of the game's original interrogation visual style and character
+ * models (`paintActOneInterviewWide`) — zero custom/mismatched NPC drawings:
+ *  - `ots_doctor`: crisp integer 2× lens push-in on Voronova, dossier & mug
+ *  - `ots_marat`: crisp integer 2× lens push-in on Marat, rainy window & temple implant
+ *  - `desk_confrontation`: 1:1 native chiaroscuro spotlight tight on both actors across the desk
+ *  - `window_reflection`: 1:1 native rain-streaked guardroom window & city skyline (no ghost faces)
  */
 import type { ActOneCutOptions } from './act-one-cinematic.ts';
-import {
-  drawInterviewExterior,
-  drawInterviewLamp,
-  drawInterviewMarat,
-  drawInterviewDoctor,
-  drawInterviewDeck,
-} from './neon-interview.ts';
+import { paintActOneInterviewWide } from './act-one-interview-wide.ts';
 import { type Pen, clamp, mod, rnd, rect as r, line, poly, glow, staticStrip } from './act-one-ink.ts';
 
 const W = 320, H = 180;
 const clamp01 = (v: number) => clamp(Number.isFinite(v) ? v : 0, 0, 1);
 const ease = (v: number) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
-const pulse = (t: number, a: number, b: number, d: number) =>
-  t <= b ? ease((t - a) / (b - a)) : 1 - ease((t - b) / (d - b));
 const snap = Math.round;
 
 export type SessionStage = 0 | 1 | 2 | 3;
@@ -62,206 +57,150 @@ export function paintCutSplice(c: Pen, dt: number, reduced: boolean, seed: numbe
   c.restore();
 }
 
-function talkShape(p: ActOneCutOptions, who: 'marat' | 'doctor', t: number): number {
-  if (p.reduced || p.speaker !== who || p.typing === false) return 0;
-  return 1 + mod(Math.floor(p.letterTick ?? t / 52), 3);
+function edgeShade(c: Pen, side: 'left' | 'right', width: number, peak: number): void {
+  const steps = 8, stepW = Math.max(1, Math.round(width / steps));
+  c.save();
+  for (let i = 0; i < steps; i++) {
+    const k = 1 - i / steps;
+    c.globalAlpha = peak * k * k;
+    const x = side === 'left' ? i * stepW : W - (i + 1) * stepW;
+    r(c, '#070a13', x, 0, stepW, H);
+  }
+  c.restore();
 }
 
-/* ─────────────────── 1. OTS DOCTOR (AUTHENTIC VORONOVA MODEL) ─────────────────── */
+/* ─────────────────── 1. OTS DOCTOR (2× CRISP ZOOM ON AUTHENTIC WIDE) ─────────────────── */
 export function paintOtsDoctor(c: Pen, p: ActOneCutOptions, t: number, dt: number): void {
-  const a = p.direction.action;
   const stage: SessionStage = p.sessionStage ?? 0;
-  const reduced = !!p.reduced;
-  const lean = a === 'lean_forward' ? ease(dt / 360) : p.doctorPosture === 'leaning' ? 0.5 : 0;
-  const back = a === 'lean_back' ? ease(dt / 420) : 0;
-  const nod = a === 'look_at_folder' || a === 'write_note' ? ease((dt - 90) / 360) : p.doctorPosture === 'writing' ? 0.4 : 0;
-  const glassesOff = a === 'remove_glasses' ? (reduced || dt >= 380) : !!p.doctorGlassesOff;
-  const talk = talkShape(p, 'doctor', t);
-  const lt = reduced ? 0 : Math.floor(p.letterTick ?? 0);
-
-  // Frame the right half of the authentic interrogation chamber with Voronova hero-centered.
+  // Crisp integer 2× lens framing focused cleanly on Voronova, folder, mug & pink neon door return.
   c.save();
-  c.translate(-86, -12);
-  drawInterviewExterior(c, reduced ? 0 : t);
-  drawInterviewLamp(c, reduced ? 0 : t);
-  c.save();
-  c.translate(snap(-lean * 7 + back * 6), snap(nod * 4));
-  drawInterviewDoctor(c, reduced ? 0 : t, talk, true, lt, glassesOff);
-  // Subtle lens-glint sweep on adjust_glasses without distorting her model.
-  if (a === 'adjust_glasses' && !glassesOff && !reduced && dt > 120 && dt < 520) {
-    const sw = Math.round(((dt - 120) / 400) * 14);
-    r(c, '#d9f2ef', 292 + sw, 75, 2, 10);
-  }
-  c.restore();
+  c.scale(2, 2);
+  c.translate(-142, -26);
+  paintActOneInterviewWide(c, p, t, dt);
   c.restore();
 
-  // Soft foreground silhouette of Marat's darkened shoulder on the far-left edge for true OTS depth.
-  poly(c, '#0b0e18', [[0, 74], [30, 82], [52, 106], [68, 144], [74, H], [0, H]]);
-  poly(c, '#161926', [[0, 82], [24, 90], [44, 112], [58, 148], [62, H], [0, H]]);
-  line(c, '#4c383a', 29, 83, 51, 107);
+  edgeShade(c, 'left', 48, 0.44);
+  edgeShade(c, 'right', 16, 0.22);
 
   paintMoodGrade(c, p.moodGrade, stage, p.recording === false);
 }
 
-/* ─────────────────── 2. OTS MARAT (AUTHENTIC MARAT MODEL) ─────────────────── */
+/* ─────────────────── 2. OTS MARAT (2× CRISP ZOOM ON AUTHENTIC WIDE) ─────────────────── */
 export function paintOtsMarat(c: Pen, p: ActOneCutOptions, t: number, dt: number): void {
-  const a = p.direction.action;
   const stage: SessionStage = p.sessionStage ?? 0;
+  const a = p.direction.action;
   const reduced = !!p.reduced;
-  const hunch = a === 'head_down' ? 1 : p.maratPosture === 'hunched' ? 0.6 : 0;
-  const lean = a === 'lean_forward' ? ease(dt / 340) : p.maratPosture === 'tense' ? 0.5 : 0;
-  const lookAway = a === 'look_away' ? ease(dt / 340) : p.maratPosture === 'turned' ? 0.5 : 0;
-  const talk = talkShape(p, 'marat', t);
+  // Crisp integer 2× lens framing focused cleanly on Marat, rainy guardroom window & prosthetic arm.
+  c.save();
+  c.scale(2, 2);
+  c.translate(-18, -28);
+  paintActOneInterviewWide(c, p, t, dt);
+  c.restore();
 
-  // Frame the left half of the authentic interrogation chamber with rainy window behind Marat.
-  c.save();
-  c.translate(16, -12);
-  drawInterviewExterior(c, reduced ? 0 : t);
-  drawInterviewLamp(c, reduced ? 0 : t);
-  c.save();
-  c.translate(snap(lean * 7 - lookAway * 5), snap(hunch * 5));
-  drawInterviewMarat(c, reduced ? 0 : t, talk, true);
-  // Subtle scanner-fault cyan interference across his temple implant & eye line (matches eyeShot).
+  // Scanner-fault temple interference over Marat's zoomed eye/temple position (when triggered).
   if (a === 'scanner_fault' && !reduced && dt < 575) {
-    const f = dt < 260 ? 0.45 : 0.45 * (1 - ease((dt - 260) / 315));
+    const f = dt < 260 ? 0.44 : 0.44 * (1 - ease((dt - 260) / 315));
     c.save(); c.globalAlpha = f;
-    for (let k = -2; k <= 2; k++) line(c, '#65ced8', 56, 76 + k * 4, 126, 76 + k * 4);
-    r(c, '#56b9c7', 58, 74, 64, 2);
+    for (let k = -2; k <= 2; k++) line(c, '#62c2ce', 112, 62 + k * 4, 176, 62 + k * 4);
+    r(c, '#478a9b', 106, 63, 76, 2);
     c.restore();
   }
-  c.restore();
-  c.restore();
 
-  // Foreground darkened edge of Voronova's coat on the far-right for OTS depth.
-  poly(c, '#0b0e18', [[W, 76], [288, 84], [266, 108], [252, 146], [246, H], [W, H]]);
-  poly(c, '#151c2d', [[W, 84], [294, 92], [274, 114], [262, 150], [256, H], [W, H]]);
-  line(c, '#496175', 289, 85, 267, 109);
+  edgeShade(c, 'right', 48, 0.44);
+  edgeShade(c, 'left', 16, 0.22);
 
   paintMoodGrade(c, p.moodGrade, stage, p.recording === false);
 }
 
-/* ─────────────────── 3. DESK CONFRONTATION (TIGHT TWO-SHOT) ─────────────────── */
+/* ─────────────────── 3. DESK CONFRONTATION (1:1 CHIAROSCURO SPOTLIGHT) ─────────────────── */
 export function paintDeskConfrontation(c: Pen, p: ActOneCutOptions, t: number, dt: number): void {
-  const a = p.direction.action;
   const stage: SessionStage = p.sessionStage ?? 0;
   const reduced = !!p.reduced;
-  const leanM = a === 'lean_forward' ? ease(dt / 340) * 8 : p.maratPosture === 'tense' ? 4 : 0;
-  const backD = a === 'lean_back' ? ease(dt / 380) * 7 : 0;
-  const slam = a === 'slam_table' ? snap(pulse(dt, 300, 380, 540) * 6) : 0;
-  const talkM = talkShape(p, 'marat', t);
-  const talkD = talkShape(p, 'doctor', t);
-  const lt = reduced ? 0 : Math.floor(p.letterTick ?? 0);
-  const glassesOff = a === 'remove_glasses' ? (reduced || dt >= 380) : !!p.doctorGlassesOff;
-
-  // Tight face-to-face confrontation using the authentic full-size models & hero tape desk,
-  // shifted upward (-20px) so BOTH characters, the tape transport, clipboard & mug sit cleanly ABOVE the dialog box!
+  // 1:1 native pixel art using the authentic wide room, shifted slightly up so the entire table
+  // and both leaning silhouettes sit tightly framed in dramatic noir chiaroscuro lighting.
   c.save();
-  c.translate(-32, -20);
-  drawInterviewExterior(c, reduced ? 0 : t);
-  drawInterviewLamp(c, reduced ? 0 : t);
-  if (p.speaker === 'doctor') {
-    c.save(); c.translate(snap(leanM), snap(a === 'head_down' ? 4 : 0));
-    drawInterviewMarat(c, reduced ? 0 : t, 0, false);
-    c.restore();
-    c.save(); c.translate(snap(backD), 0);
-    drawInterviewDoctor(c, reduced ? 0 : t, talkD, true, lt, glassesOff);
-    c.restore();
-  } else {
-    c.save(); c.translate(snap(backD), 0);
-    drawInterviewDoctor(c, reduced ? 0 : t, 0, false, 0, glassesOff);
-    c.restore();
-    c.save(); c.translate(snap(leanM), snap(a === 'head_down' ? 4 : 0));
-    drawInterviewMarat(c, reduced ? 0 : t, talkM, p.speaker === 'marat');
-    c.restore();
-  }
-  c.save();
-  c.translate(0, -slam);
-  drawInterviewDeck(c, reduced ? 0 : t, {
-    act: 1,
-    speaker: p.speaker ?? 'none',
-    talk: p.speaker === 'doctor' ? talkD : talkM,
-    letterTick: lt,
-    ms: p.tapeClockMs ?? t,
-    recording: p.recording !== false,
-    reduced,
-    doctorGlassesOff: glassesOff,
-  });
-  // Physical accumulating evidence props on the desk as the interrogation escalates.
-  const ev = p.deskEvidence;
-  if (ev?.receipt) {
-    poly(c, '#dfd0b0', [[82, 146], [116, 142], [112, 156], [76, 159]]);
-    r(c, '#8d5b59', 98, 145, 10, 4);
-  }
-  if (ev?.charm) {
-    poly(c, '#bfb1a5', [[272, 145], [304, 143], [308, 156], [274, 158]]);
-    r(c, '#a84b5b', 286, 148, 8, 6);
-  }
+  c.translate(0, -10);
+  paintActOneInterviewWide(c, p, t, dt);
   c.restore();
+
+  // Smooth feathered noir periphery vignette squeezing focus onto the table & both actors.
+  edgeShade(c, 'left', 64, 0.56);
+  edgeShade(c, 'right', 64, 0.56);
+  c.save();
+  c.globalAlpha = 0.24;
+  r(c, '#070a13', 0, 0, W, 10);
+  // Focused overhead spotlight boost slicing directly across the tape deck between them.
+  const lampX = 156 + (reduced ? 0 : snap(Math.sin(t / 1250) * 3));
+  c.globalCompositeOperation = 'lighter';
+  c.globalAlpha = p.recording === false ? 0.04 : 0.15;
+  const spotCol = p.moodGrade === 'crisis' ? '#b05640' : p.moodGrade === 'tense' ? '#518c98' : '#a86e44';
+  poly(c, spotCol, [[lampX - 14, 16], [lampX + 14, 16], [228, 124], [86, 128]]);
   c.restore();
 
   paintMoodGrade(c, p.moodGrade, stage, p.recording === false);
 }
 
-/* ─────────────────── 4. WINDOW REFLECTION (NOIR RAIN GLASS) ─────────────────── */
+/* ─────────────────── 4. WINDOW REFLECTION (PURE NOIR RAIN SKYLINE) ─────────────────── */
 function windowReflectionBg(c: Pen): void {
-  r(c, '#0b1220', 0, 0, W, H);
-  // Deep night city horizon matching exterior palette of neon-interview
-  poly(c, '#101c34', [[0, 0], [W, 0], [W, 92], [0, 98]]);
-  poly(c, '#162c4d', [[0, 56], [96, 44], [218, 48], [W, 42], [W, 138], [0, 138]]);
+  r(c, '#0c1322', 0, 0, W, H);
+  // Exact rain-window night city palette from `act-one-interview-wide.ts`
+  poly(c, '#15253c', [[0, 0], [W, 0], [W, 88], [0, 94]]);
+  poly(c, '#213750', [[0, 56], [84, 44], [218, 46], [W, 42], [W, 138], [0, 138]]);
+  poly(c, '#293950', [[0, 74], [116, 62], [242, 66], [W, 60], [W, 146], [0, 146]]);
+  // Distant industrial skyline & sparse warm/magenta lit windows
   for (let i = 0; i < 16; i++) {
-    const x = i * 21 - 4, n = rnd(i, 73), h = 38 + (n % 52), w = 16 + ((n >>> 7) % 10);
-    r(c, i % 2 ? '#122036' : '#172943', x, 136 - h, w, h + 10);
-    r(c, '#304967', x + 1, 136 - h, w - 2, 1);
-    for (let wy = 142 - h; wy < 126; wy += 9) {
+    const x = i * 21 - 4, n = rnd(i, 73), h = 36 + (n % 50), w = 16 + ((n >>> 7) % 10);
+    r(c, i % 2 ? '#18283d' : '#1d3047', x, 142 - h, w, h + 6);
+    r(c, '#425b73', x + 1, 142 - h, w - 2, 1);
+    for (let wy = 148 - h; wy < 130; wy += 9) {
       if ((rnd(i * 11 + wy, 19) % 5) === 0) {
-        r(c, (i + wy) % 3 === 0 ? '#a86b7a' : '#7ba6b4', x + 3 + (wy % 5), wy, 3, 2);
+        r(c, (i + wy) % 3 === 0 ? '#9c6878' : '#5e8396', x + 3 + (wy % 5), wy, 3, 2);
       }
     }
   }
-  // Wet steel windowsill
-  r(c, '#162033', 0, 146, W, 34); r(c, '#41576a', 0, 146, W, 2); r(c, '#233246', 0, 148, W, 5);
-  // Heavy iron guardroom mullions framing the glass
-  for (const x of [0, 102, 212, 314]) { r(c, '#10182b', x, 0, 6, 152); r(c, '#3b566f', x + 5, 0, 1, 148); }
-  r(c, '#10182b', 0, 74, W, 6); r(c, '#435b76', 0, 79, W, 1);
+  // Wet steel guardroom sill
+  r(c, '#1e2a38', 0, 144, W, 36); r(c, '#576270', 0, 144, W, 2); r(c, '#2b3544', 0, 146, W, 5);
+  // Heavy iron guardroom mullions framing the night glass
+  for (const x of [0, 102, 212, 314]) { r(c, '#152132', x, 0, 6, 150); r(c, '#4b6174', x + 5, 0, 1, 146); }
+  r(c, '#152132', 0, 72, W, 6); r(c, '#53677a', 0, 77, W, 1);
 }
 
 export function paintWindowReflection(c: Pen, p: ActOneCutOptions, t: number, _dt: number): void {
-  staticStrip(c, 'act1-window-reflect-bg-02', W, H, 0, windowReflectionBg);
+  staticStrip(c, 'act1-window-reflect-bg-03', W, H, 0, windowReflectionBg);
   const stage: SessionStage = p.sessionStage ?? 0;
   const reduced = !!p.reduced;
 
-  // Slow distant patrol / amber beacon reflection sweeping across rainy skyline
+  // Slow distant patrol / street beacon sweeping softly across the wet horizon
   if (!reduced) {
-    const sweepX = mod(Math.floor(t * 0.045), W + 120) - 60;
-    glow(c, stage >= 2 ? '#a85360' : '#4f8596', sweepX, 92, 48, 28, 0.14);
+    const sweepX = mod(Math.floor(t * 0.042), W + 120) - 60;
+    glow(c, stage >= 2 ? '#a85360' : '#4f8596', sweepX, 94, 48, 28, 0.14);
   }
 
-  // Ghostly low-alpha reflection of the ACTUAL authentic characters & hanging lamp on wet glass!
+  // Subtle reflected ceiling lamp glow + tiny red REC tally dot on the wet glass (no creepy faces!)
+  const lampX = 158 + (reduced ? 0 : snap(Math.sin(t / 1320) * 3));
   c.save();
-  const lampX = 160 + (reduced ? 0 : Math.round(Math.sin(t / 1320) * 3));
-  glow(c, '#d89b62', lampX, 34, 36, 16, 0.25);
-  c.globalAlpha = 0.22;
-  c.translate(-32, -8);
-  drawInterviewMarat(c, reduced ? 0 : t, 0, false);
-  drawInterviewDoctor(c, reduced ? 0 : t, 0, false, 0, !!p.doctorGlassesOff);
+  glow(c, p.recording === false ? '#5a6878' : '#c98e59', lampX, 34, 38, 16, p.recording === false ? 0.12 : 0.24);
+  c.globalAlpha = 0.08;
+  poly(c, '#c99364', [[lampX - 18, 36], [lampX + 18, 36], [lampX + 64, 142], [lampX - 64, 142]]);
+  if (p.recording !== false && (reduced || mod(t, 920) < 620)) {
+    c.globalAlpha = 0.62;
+    r(c, '#e67c88', 158, 122, 3, 2);
+    if (!reduced) glow(c, '#ba5368', 159, 123, 8, 4, 0.22);
+  }
   c.restore();
 
-  if (p.recording !== false && (reduced || mod(t, 920) < 620)) {
-    c.save(); c.globalAlpha = 0.55; r(c, '#e67c88', 159, 126, 3, 2); c.restore();
-  }
-
   // Animated rain trails + beaded drops clinging to foreground glass
-  const drops = 34 + stage * 12;
+  const drops = 38 + stage * 12;
   for (let i = 0; i < drops; i++) {
     const n = rnd(i, 109);
     const x = 8 + (n % (W - 16));
-    const speed = 0.018 + (i % 4) * 0.012;
-    const y = reduced ? (n >>> 8) % 140 : mod((n >>> 8) % 140 + t * speed, 142);
+    const speed = 0.02 + (i % 4) * 0.012;
+    const y = reduced ? (n >>> 8) % 138 : mod((n >>> 8) % 138 + t * speed, 140);
     const len = 3 + (i % 5) * 2;
     c.save();
-    c.globalAlpha = i % 3 === 0 ? 0.45 : 0.26;
-    r(c, i % 4 === 0 ? '#9ab6c2' : '#58748a', x, y, 1, Math.min(len, 144 - y));
-    if (i % 5 === 0) r(c, '#c4d8de', x, Math.min(143, y + len), 2, 1);
+    c.globalAlpha = i % 3 === 0 ? 0.48 : 0.26;
+    r(c, i % 4 === 0 ? '#9ab6c2' : '#58748a', x, y, 1, Math.min(len, 142 - y));
+    if (i % 5 === 0) r(c, '#c4d8de', x, Math.min(141, y + len), 2, 1);
     c.restore();
   }
 
