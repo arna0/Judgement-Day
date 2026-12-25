@@ -20,6 +20,7 @@ export const DEEP_COMBAT_TUNING=Object.freeze({
  reboundFrames:7,reboundSpeed:4.5,
  takedownFrames:11,dominoStunFrames:90,throwWeaponStunFrames:150,
  flowWindowFrames:180,flowChronoRefill:28,
+ parrySlowFrames:18,parrySlowScale:0.25,absoluteParryThreshold:5,absoluteParryFrames:1200,
  rewindFrames:44,rewindFastFrames:16,rewindSkipFrames:10,interactGlyphSize:11,interactGlyphRange:28,
 });
 export type PlayerMotionState='IDLE'|'RUN_START'|'RUN'|'SKID'|'ANTICIPATION'|'ASCENT'|'APEX'|'FALL'|'LAND'|'WALL_SLIDE'|'WALL_JUMP'|'SLIDE_DASH'|'ATTACK'|'RECOVERY'|'TAKEDOWN';

@@ -23,7 +23,7 @@ export type HintID='crouch'|'attack'|'dash'|'chrono'|'parry'|'throw';
 export type CombatStatus='playing'|'slip'|'exit'|'complete';
 export type GuardKind='guard'|'marksman'|'warden';
 export type GuardMode='patrol'|'investigate'|'alert'|'windup'|'recovery'|'down';
-export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'stroke'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|'route-node'|EnvironmentEventType|ArsenalEvent;
+export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'stroke'|'hit'|'parry'|'absolute-parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|'route-node'|EnvironmentEventType|ArsenalEvent;
 export type CombatEvent={type:CombatEventType;x:number;y:number;id?:string;kind?:'ko'|'kill'|'plate'|'wound'|DroneDisable;method?:DroneDisable;facing?:Facing;dx?:number;dy?:number;via?:'melee'|'reflect'|'fire'|'takedown';weapon?:CombatWeaponKind;ammo?:number;combo?:number;pointBlank?:boolean};
 export type GuardSeed={id:string;kind:GuardKind;x:number;y:number;facing:Facing;left:number;right:number;wait:number;postRadius?:number};
 export type DroneSeed={id:string;facing:Facing;waypoints:readonly {x:number;y:number}[]};
@@ -94,7 +94,7 @@ export type CombatProjectile={id:number;owner:string;x:number;y:number;vx:number
 export type RoomRecord={kills:number;knockouts:number;evidence:boolean;charm:boolean;routeSector?:4|5;routeAccess?:'upper'|'lower'};
 export type EntryLoadout={gun:{kind:CombatWeaponKind;ammo:number}|null;prop:{kind:PropKind;id:string}|null};
 export type CombatState={extendedRoute?:boolean;routeProgress?:RouteProgress;entryLoadout?:EntryLoadout;filterSeen:boolean;weapons:LooseCombatWeapon[];env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
- drones:CombatDrone[];panel:SecurityPanelVisual|null;charge:number;chronoActive:boolean;chronoLatch:boolean;chargeDelay:number;hitStopTicks:number;cameraHeat:number;cameraAlarm:boolean;stealthPass:boolean;alarmed?:boolean;chain?:number;chainTicks?:number;slips:number;
+ drones:CombatDrone[];panel:SecurityPanelVisual|null;charge:number;chronoActive:boolean;chronoLatch:boolean;chargeDelay:number;hitStopTicks:number;parrySlowTicks?:number;parryStreak?:number;absoluteParryTicks?:number;cameraHeat:number;cameraAlarm:boolean;stealthPass:boolean;alarmed?:boolean;chain?:number;chainTicks?:number;slips:number;
  trial:RoomRecord;cleared:RoomRecord[];seenHints:HintID[];hintTicks:Partial<Record<HintID,number>>;lastSlip:string|null;shotId:number;held:number};
 const blank=():RoomRecord=>({kills:0,knockouts:0,evidence:false,charm:false});
 const emptyLoadout=():EntryLoadout=>({gun:null,prop:null});
@@ -164,19 +164,24 @@ export function rehydrateCombat(s:CombatState):CombatState{
  if(typeof s.alarmed!=='boolean')s.alarmed=false;
  if(typeof s.chain!=='number')s.chain=0;
  if(typeof s.chainTicks!=='number')s.chainTicks=0;
+ if(typeof s.parrySlowTicks!=='number')s.parrySlowTicks=0;
+ if(typeof s.parryStreak!=='number')s.parryStreak=0;
+ if(typeof s.absoluteParryTicks!=='number')s.absoluteParryTicks=0;
  for(const g of s.guards)if(g.stunTicks===undefined){g.stunTicks=0;g.shieldOpenTicks=0;g.kickX=0;}
  return s;
 }
 export function createCombat(chip:CombatChip,extendedRoute=false):CombatState{return {chip,extendedRoute,routeProgress:newRouteProgress(),entryLoadout:emptyLoadout(),filterSeen:false,weapons:[],env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:COMBAT_ROOMS[0].guards.map(seedGuard),projectiles:[],drones:[],panel:null,
- charge:100,chronoActive:false,chronoLatch:false,chargeDelay:0,hitStopTicks:0,cameraHeat:0,cameraAlarm:false,stealthPass:false,alarmed:false,chain:0,chainTicks:0,slips:0,trial:blank(),cleared:[],seenHints:[],hintTicks:{},
+ charge:100,chronoActive:false,chronoLatch:false,chargeDelay:0,hitStopTicks:0,parrySlowTicks:0,parryStreak:0,absoluteParryTicks:0,cameraHeat:0,cameraAlarm:false,stealthPass:false,alarmed:false,chain:0,chainTicks:0,slips:0,trial:blank(),cleared:[],seenHints:[],hintTicks:{},
  lastSlip:null,shotId:0,held:0}}
 function enter(s:CombatState,room:number,loadout:EntryLoadout=s.entryLoadout??emptyLoadout()){const r=COMBAT_ROOMS[room];s.room=room;s.routeProgress=newRouteProgress();s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);s.guards=r.guards.map(seedGuard);s.env=createEnv(room);s.weapons=[];s.filterSeen=false;restoreCarried(s,loadout);
  s.drones=(r.drones??[]).map(seedDrone);s.panel=seedPanel(r);
- s.projectiles=[];s.trial=blank();s.charge=100;s.chronoActive=false;s.chronoLatch=false;s.chargeDelay=0;s.hitStopTicks=0;s.cameraHeat=0;s.cameraAlarm=false;s.stealthPass=false;s.alarmed=false;s.chain=0;s.chainTicks=0;
+ s.projectiles=[];s.trial=blank();s.charge=100;s.chronoActive=false;s.chronoLatch=false;s.chargeDelay=0;s.hitStopTicks=0;s.parrySlowTicks=0;s.cameraHeat=0;s.cameraAlarm=false;s.stealthPass=false;s.alarmed=false;s.chain=0;s.chainTicks=0;
  // Keep edge buttons held across the frame boundary: E must not open two doors at once.
 }
 export function retryCombat(s:CombatState):void{if(s.status==='slip'||s.status==='playing'){
- const known=s.routeProgress?.checked===true;enter(s,s.room);
+ const known=s.routeProgress?.checked===true;
+ s.parryStreak=0;s.absoluteParryTicks=0;s.parrySlowTicks=0;
+ enter(s,s.room);
  if(known&&s.routeProgress)s.routeProgress.checked=true;
 }}
 export const restartCombatRoom=retryCombat;
@@ -223,9 +228,30 @@ function aimVector(i:Partial<CombatInput>,facing:Facing){
  return len>.001?{x:dx/len,y:dy/len,explicit:explicit||dy!==0}:{x:facing,y:0,explicit:false};
 }
 function impact(s:CombatState,ticks:number){s.hitStopTicks=Math.max(s.hitStopTicks,ticks)}
+function triggerParryMomentum(s:CombatState,x:number,y:number,out:CombatEvent[],auto=false){
+ s.parrySlowTicks=Math.max(s.parrySlowTicks??0,auto?10:T.parrySlowFrames);
+ if(!auto&&(s.absoluteParryTicks??0)<=0){
+  s.parryStreak=(s.parryStreak??0)+1;
+  if(s.parryStreak>=T.absoluteParryThreshold){
+   s.parryStreak=0;
+   s.absoluteParryTicks=T.absoluteParryFrames;
+   s.parrySlowTicks=Math.max(s.parrySlowTicks??0,26);
+   s.charge=100;s.chronoLatch=false;s.player.dashCooldown=0;
+   out.push({...ev('absolute-parry',x,y,'absolute-parry'),dx:s.player.facing,dy:0,facing:s.player.facing});
+  }
+ }
+}
 function hurt(s:CombatState,source:string,out:CombatEvent[]){const p=s.player;
  if(s.status!=='playing'||slideInvulnerable(p)||p.hurtTicks>0)return;
- p.hp=0;p.hurtTicks=49;out.push(ev('hurt',p.x,p.y-15,source));
+ // Absolute Parry safety net: while active, nothing can harm Marat — automatically parries!
+ if((s.absoluteParryTicks??0)>0){
+  rewardFlow(s);
+  triggerParryMomentum(s,p.x,p.y-16,out,true);
+  out.push({...ev('parry',p.x,p.y-16,source),dx:p.facing,dy:0,facing:p.facing});
+  impact(s,3);
+  return;
+ }
+ p.hp=0;p.hurtTicks=49;s.parryStreak=0;s.parrySlowTicks=0;s.absoluteParryTicks=0;out.push(ev('hurt',p.x,p.y-15,source));
  if(p.hp===0){s.status='slip';s.slips++;s.lastSlip=source;s.chronoActive=false;out.push(ev('slip',p.x,p.y-15,source))}}
 type HitInfo={via:'melee'|'reflect'|'fire'|'takedown';weapon?:CombatWeaponKind;pointBlank?:boolean};
 function confirmContact(p:CombatPlayer){
@@ -299,7 +325,10 @@ function hitGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,ou
  if(melee&&g.kind==='guard'&&g.mode==='windup'&&g.stunTicks<=0&&!behind&&!overhead&&g.timer<=7){
   const side=recoilFromGuard(s,g,dx);p.vx=side*3.3;g.kickX=-side*2.3;g.mode='recovery';g.timer=22;p.attackCooldown=0;
   rewardFlow(s);
-  out.push({...ev('clash',(p.x+g.x)/2,g.y-17,g.id),dx,dy,facing:p.attackFacing});impact(s,T.clashFreezeFrames);return;
+  const mx=(p.x+g.x)/2,my=g.y-17;
+  out.push({...ev('clash',mx,my,g.id),dx,dy,facing:p.attackFacing});
+  triggerParryMomentum(s,mx,my,out,false);
+  impact(s,T.clashFreezeFrames);return;
  }
  // A ready baton meets an early frontal strike. The opened stance rewards
  // a follow-up, getting behind them, or a well-timed interruption instead of HP grinding.
@@ -462,7 +491,18 @@ function updateGuard(s:CombatState,g:CombatGuard,dt:number,out:CombatEvent[]){
   if(g.kind==='guard'&&g.timer<=6&&g.timer>0&&Math.abs(g.x-g.targetX)>13)moveSentry(s,g,g.targetX,g.facing*(g.targetX-g.x)>0?.70*dt:0);
   if(g.kind==='warden'&&before>COMBAT_TUNING.armedWarning&&g.timer<=COMBAT_TUNING.armedWarning)out.push(guardTell(g));
   if(g.timer<=0){if(g.kind==='guard'){
-   const ahead=(p.x-g.x)*g.facing;if(ahead>=-2&&ahead<=28&&near(p.y,g.y,22)&&!concealed(s)&&!solidInStroke(s,g.x,g.y-16,p.x,p.y-16))hurt(s,g.id,out);
+   const ahead=(p.x-g.x)*g.facing;
+   if(ahead>=-2&&ahead<=28&&near(p.y,g.y,22)&&!concealed(s)&&!solidInStroke(s,g.x,g.y-16,p.x,p.y-16)){
+    if((s.absoluteParryTicks??0)>0){
+     // Absolute Parry auto-counters incoming melee strikes, staggering the attacker!
+     const away:Facing=g.x>=p.x?1:-1;p.facing=away;g.kickX=away*3.4;g.stunTicks=Math.max(g.stunTicks,55);g.guardBroken=true;
+     const mx=(p.x+g.x)/2,my=g.y-17;
+     rewardFlow(s);
+     out.push({...ev('clash',mx,my,g.id),dx:away,dy:0,facing:away},{...ev('parry',mx,my,g.id),dx:away,dy:0,facing:away});
+     triggerParryMomentum(s,mx,my,out,true);
+     impact(s,4);
+    }else hurt(s,g.id,out);
+   }
   }else{shoot(s,g,out);if(g.kind==='marksman')g.postX=chooseRelayPost(s,g)}
    g.mode='recovery';g.timer=g.kind==='warden'?46:g.kind==='marksman'?34:22;g.plateSpent=false}return;
  }
@@ -627,6 +667,20 @@ function updateShots(s:CombatState,dt:number,out:CombatEvent[]){const p=s.player
   }
   if(b.x<0||b.x>r.width||b.y<14||b.y>r.floor+1)continue;
   if(doorOccludes(s,x0,y0,b.x,b.y)||r.walls.some(w=>intersects(x0,y0,b.x,b.y,w.x,w.y,w.w,w.h)))continue;
+  // Absolute Parry: for 20s automatically reflects every incoming projectile back at its shooter!
+  const hhParry=combatMotionHeight(p);
+  if(!b.reflected&&(s.absoluteParryTicks??0)>0&&intersects(x0,y0,b.x,b.y,p.x-22,p.y-hhParry-8,44,hhParry+14)){
+   const g=s.guards.find(v=>v.id===b.owner&&v.mode!=='down'),d=s.drones.find(v=>v.id===b.owner&&v.alert!=='disabled');
+   const tx=g?.x??d?.x,ty=g?g.y-17:d?.y;
+   let dx=-b.vx,dy=-b.vy;
+   if(tx!==undefined&&ty!==undefined){dx=tx-b.x;dy=ty-b.y}
+   const len=Math.hypot(dx,dy)||1;dx/=len;dy/=len;
+   b.vx=dx*6.8;b.vy=dy*6.8;b.reflected=true;b.ttl=140;p.facing=face(dx,p.facing);
+   rewardFlow(s);
+   out.push({...ev('parry',b.x,b.y,b.owner),dx,dy,facing:p.facing});
+   triggerParryMomentum(s,b.x,b.y,out,true);
+   impact(s,3);alive.push(b);continue;
+  }
   // Rotate the swept segment into the stroke's reference frame: the same deflect
   // volume works for a low return, directly overhead and every diagonal.
   const quietParry=s.chip==='quiet'?2:0;
@@ -642,9 +696,11 @@ function updateShots(s:CombatState,dt:number,out:CombatEvent[]){const p=s.player
      if(tx!==undefined&&ty!==undefined){const vx=tx-b.x,vy=ty-b.y,len=Math.hypot(vx,vy);if(len>.01&&(vx*ax+vy*ay)/len>.48){dx=vx/len;dy=vy/len}}
     }
     b.vx=dx*6.2;b.vy=dy*6.2;b.reflected=true;b.ttl=140;confirmContact(p);p.attackParried=true;
-    // A real return fuels the flow chain, refills Chrono, and resets slide cooldown.
+    // A real return fuels the flow chain, refills Chrono, triggers parry slow-mo & streak toward Absolute Parry.
     rewardFlow(s);
-    out.push({...ev('parry',b.x,b.y,b.owner),dx,dy,facing:face(dx,p.facing)});learn(s,'parry',out);impact(s,COMBAT_TUNING.parryFreeze);alive.push(b);continue;
+    out.push({...ev('parry',b.x,b.y,b.owner),dx,dy,facing:face(dx,p.facing)});learn(s,'parry',out);
+    triggerParryMomentum(s,b.x,b.y,out,false);
+    impact(s,COMBAT_TUNING.parryFreeze);alive.push(b);continue;
    }
   }
   if(b.reflected){
@@ -735,12 +791,14 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
  if(pressed&4){const a=aimVector(i,p.facing);p.pendingAimX=a.x;p.pendingAimY=a.y;p.pendingExplicit=a.explicit;p.attackBuffer=p.weapon?9:8}
  if(pressed&16){const a=aimVector(i,p.facing);p.throwX=a.x;p.throwY=a.y;p.throwBuffer=1}
  if(s.hitStopTicks>0){s.hitStopTicks--;if(pressed&8)interact(s,out);return out}
+ if((s.parrySlowTicks??0)>0)s.parrySlowTicks=Math.max(0,(s.parrySlowTicks??0)-1);
+ if((s.absoluteParryTicks??0)>0)s.absoluteParryTicks=Math.max(0,(s.absoluteParryTicks??0)-1);
  if((s.chainTicks??0)>0){s.chainTicks=Math.max(0,(s.chainTicks??0)-1);if(s.chainTicks===0)s.chain=0}
  if(!i.chrono)s.chronoLatch=false;
  s.chronoActive=!!i.chrono&&!s.chronoLatch&&s.charge>=.64;
  if(s.chronoActive){s.charge=Math.max(0,s.charge-.64);s.chargeDelay=27;learn(s,'chrono',out);if(s.charge<.64)s.chronoLatch=true}
  else if(s.chargeDelay>0)s.chargeDelay--;else s.charge=Math.min(100,s.charge+.39);
- const dt=s.chronoActive?COMBAT_TUNING.chronoScale:1;s.worldTime+=dt;
+ const dt=s.chronoActive?COMBAT_TUNING.chronoScale:(s.parrySlowTicks??0)>0?T.parrySlowScale:1;s.worldTime+=dt;
  moveActOnePlayer(s,i,out,actionFrame);
  stepEnv(s,p.throwBuffer?{...i,aimX:p.throwX,aimY:p.throwY}:i,p.throwBuffer>0,dt,out);p.throwBuffer=0;
  if(out.some(e=>e.type==='prop-throw'))learn(s,'throw',out);

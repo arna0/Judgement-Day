@@ -49,6 +49,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   <p id="a1-room" class="a1-room"></p><p id="a1-goal" class="a1-goal" role="status"></p>
   <div id="a1-charge" class="a1-charge" hidden><span id="a1-charge-name">[Shift] ХРОНО</span><progress max="100" value="100" aria-label="Заряд Хроно"></progress></div>
   <p id="a1-chain" class="a1-chain" hidden></p>
+  <p id="a1-parry" class="a1-parry" hidden></p>
   <p id="a1-threats" class="a1-threats" hidden></p>
   <div id="a1-thought" class="a1-thought" hidden role="status"><span id="a1-thought-kicker"></span><p id="a1-thought-text"></p></div>
   <p id="a1-mark" class="a1-mark" hidden></p>
@@ -579,7 +580,17 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     case 'panel':message('Питание снято. Дроны и камера отключены.');break;
     case 'stroke':if(!struck)effect(chip==='quiet'?'stun':'lethal');break;
     case 'hit':if(e.kind!=='plate'){fxEvent=chip==='quiet'?'stun':'lethal';fxAt=tick;sound.playCombo(fxEvent as 'stun'|'lethal',tick)}break;
-    case 'parry':effect('deflect');break;
+    case 'parry':{
+     fxEvent='deflect';fxAt=tick;
+     sound.play('deflect',1+Math.min(5,combat.parryStreak??0)*.085);
+     break;
+    }
+    case 'absolute-parry':{
+     fxEvent='deflect';fxAt=tick;
+     sound.play('absolute-parry');
+     message('✦ АБСОЛЮТНЫЙ ПАРИР · 20 СЕК',130);
+     break;
+    }
     case 'route-node':{
      effect('evidence');const id=e.id as RouteNodeId;show(story.routeLines(id),()=>{jumpTo('heat');store('heat')});return;
     }
@@ -815,6 +826,39 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
+   // Crisp pixel-art parry slow-mo shockwave & 20s Absolute Parry golden-cyan auto-deflect field.
+   const px=Math.round(p.x-camera),py=Math.round(p.y-17);
+   if((sim.parrySlowTicks??0)>0&&!reduced){
+    const pr=1-clamp((sim.parrySlowTicks??0)/DEEP.parrySlowFrames,0,1);
+    const rad=Math.round(11+pr*26);
+    c.save();
+    c.globalAlpha=.18*(1-pr*.7);drawRect(c,(sim.absoluteParryTicks??0)>0?'#2e2612':'#102b3d',0,0,W,H);
+    c.globalAlpha=.42*(1-pr);
+    for(let a=0;a<16;a++){
+     const ang=a*Math.PI/8+tick*.05;
+     drawRect(c,(sim.absoluteParryTicks??0)>0?'#ffe28a':'#8cf4ff',px+Math.cos(ang)*rad,py+Math.sin(ang)*rad,2,2);
+    }
+    c.restore();
+   }
+   if((sim.absoluteParryTicks??0)>0){
+    c.save();
+    const fade=Math.min(1,(sim.absoluteParryTicks??0)/45);
+    const points=reduced?10:14;
+    for(let a=0;a<points;a++){
+     const ang=a*(Math.PI*2/points)+(reduced?0:tick*.11);
+     const rx=Math.round(px+Math.cos(ang)*16),ry=Math.round(py+Math.sin(ang)*19);
+     c.globalAlpha=(a%2?.78:.52)*fade;
+     drawRect(c,a%2?'#ffe084':'#78f0f6',rx,ry,a%2?2:1,a%2?2:1);
+    }
+    if(!reduced){
+     // Subtle golden-cyan screen corner glow while Absolute Parry is active.
+     c.globalAlpha=.28*fade;
+     for(const [cx,cy,sx,sy] of [[4,24,1,1],[W-5,24,-1,1],[4,H-14,1,-1],[W-5,H-14,-1,-1]] as const){
+      drawRect(c,'#ffd978',sx>0?cx:cx-10,cy,11,1);drawRect(c,'#ffd978',cx,sy>0?cy:cy-10,1,11);
+     }
+    }
+    c.restore();
+   }
    paintCombatEnvironmentFront(c,sim,camera,reduced);
    paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,strike:{player:p,chip:sim.chip},pass:'front',
     hero:{x:p.x,y:p.y,paint:(scratch,fx,fy)=>drawHeavyMarat(scratch,fx,fy,livePose)}});
@@ -863,6 +907,39 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
+   // Crisp pixel-art parry slow-mo shockwave & 20s Absolute Parry golden-cyan auto-deflect field.
+   const px=Math.round(p.x-camera),py=Math.round(p.y-17);
+   if((sim.parrySlowTicks??0)>0&&!reduced){
+    const pr=1-clamp((sim.parrySlowTicks??0)/DEEP.parrySlowFrames,0,1);
+    const rad=Math.round(11+pr*26);
+    c.save();
+    c.globalAlpha=.18*(1-pr*.7);drawRect(c,(sim.absoluteParryTicks??0)>0?'#2e2612':'#102b3d',0,0,W,H);
+    c.globalAlpha=.42*(1-pr);
+    for(let a=0;a<16;a++){
+     const ang=a*Math.PI/8+tick*.05;
+     drawRect(c,(sim.absoluteParryTicks??0)>0?'#ffe28a':'#8cf4ff',px+Math.cos(ang)*rad,py+Math.sin(ang)*rad,2,2);
+    }
+    c.restore();
+   }
+   if((sim.absoluteParryTicks??0)>0){
+    c.save();
+    const fade=Math.min(1,(sim.absoluteParryTicks??0)/45);
+    const points=reduced?10:14;
+    for(let a=0;a<points;a++){
+     const ang=a*(Math.PI*2/points)+(reduced?0:tick*.11);
+     const rx=Math.round(px+Math.cos(ang)*16),ry=Math.round(py+Math.sin(ang)*19);
+     c.globalAlpha=(a%2?.78:.52)*fade;
+     drawRect(c,a%2?'#ffe084':'#78f0f6',rx,ry,a%2?2:1,a%2?2:1);
+    }
+    if(!reduced){
+     // Subtle golden-cyan screen corner glow while Absolute Parry is active.
+     c.globalAlpha=.28*fade;
+     for(const [cx,cy,sx,sy] of [[4,24,1,1],[W-5,24,-1,1],[4,H-14,1,-1],[W-5,H-14,-1,-1]] as const){
+      drawRect(c,'#ffd978',sx>0?cx:cx-10,cy,11,1);drawRect(c,'#ffd978',cx,sy>0?cy:cy-10,1,11);
+     }
+    }
+    c.restore();
+   }
    paintCombatEnvironmentFront(c,sim,camera,reduced);
    paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,strike:{player:p,chip:sim.chip},pass:'front',
     hero:{x:p.x,y:p.y,paint:(scratch,fx,fy)=>drawHeavyMarat(scratch,fx,fy,livePose)}});
@@ -977,6 +1054,22 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const chain=heat?(combat?.chain??0):0;
   setHidden(el('chain'),!heat||chain<2);
   if(chain>=2)setText(el('chain'),`×${chain} ЦЕПЬ`);
+  const pStreak=heat?(combat?.parryStreak??0):0,absTicks=heat?(combat?.absoluteParryTicks??0):0;
+  const parryEl=el('parry');
+  setHidden(parryEl,!heat||(pStreak<=0&&absTicks<=0));
+  if(!parryEl.hidden){
+   const isAbs=absTicks>0;
+   parryEl.classList.toggle('is-absolute',isAbs);
+   if(isAbs){
+    const sec=(absTicks/60).toFixed(1);
+    const pct=Math.round(clamp(absTicks/DEEP.absoluteParryFrames,0,1)*100);
+    parryEl.style.setProperty('--parry-fill',pct+'%');
+    setText(parryEl,`✦ АБСОЛЮТНЫЙ ПАРИР · ${sec}с`);
+   }else{
+    const pips='▪'.repeat(pStreak)+'▫'.repeat(Math.max(0,DEEP.absoluteParryThreshold-pStreak));
+    setText(parryEl,`ПАРИР ${pStreak}/${DEEP.absoluteParryThreshold} ${pips}`);
+   }
+  }
   const left=heat&&combat?remainingThreats(combat):0;
   setHidden(el('threats'),!heat);
   if(heat&&combat){
@@ -1056,6 +1149,6 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(amb!==lastAmbience||tick-lastAmbienceTick>=(combatMusic>0?2:6)){lastAmbience=amb;lastAmbienceTick=tick;sound.setAmbience({lamp,rain:wet,tape,drone:drone ? .46 : 0,combat:combatMusic,clockMs:tick*dt,paused:lock||document.hidden})}
   drawWorld();refresh();requestAnimationFrame(loop);
  }
- if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,adaRoute,honesty,truth,combat,lock,stat:statOf(),memoriesFound:Number(statOf().hasCharm),kiosk:kioskAt>=0,shot:lastShot,stage:sessionStageOf(),maratPosture,doctorPosture,evidenceFocused,spliced:!!spliceSim,clipsCount:reviewClips.length,escapeHeroX,events:audit?.slice(),view:chapter==='heat'?{...view,glyph:lastGlyph}:null,effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});
+ if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,adaRoute,honesty,truth,combat,lock,stat:statOf(),memoriesFound:Number(statOf().hasCharm),kiosk:kioskAt>=0,shot:lastShot,stage:sessionStageOf(),maratPosture,doctorPosture,evidenceFocused,spliced:!!spliceSim,clipsCount:reviewClips.length,escapeHeroX,parryStreak:combat?.parryStreak??0,parrySlowTicks:combat?.parrySlowTicks??0,absoluteParryTicks:combat?.absoluteParryTicks??0,events:audit?.slice(),view:chapter==='heat'?{...view,glyph:lastGlyph}:null,effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});
  focus();requestAnimationFrame(loop);
 }

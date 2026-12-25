@@ -6,7 +6,7 @@ export const ACT_ONE_FX_MS = {
 export const ACT_ONE_FOLEY = [
   'foot-asphalt','foot-heat','land-heat','splash','steam','table-slam','cup-ring','paper','pen-click',
   'glasses','lamp','ptsd-flash','shot-tell','shot','laser','drone-shot','emp','drone-fall','drone-floor',
-  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape','shotgun','smg','pistol','empty-click','tape-splice','interrupt-cut',
+  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape','shotgun','smg','pistol','empty-click','tape-splice','interrupt-cut','absolute-parry',
 ] as const;
 export type ActOneSceneCue = keyof typeof ACT_ONE_FX_MS;
 export type ActOneFoleyCue = typeof ACT_ONE_FOLEY[number];
@@ -538,8 +538,14 @@ export class ActOneAudio {
         case 'dash':this.sound(0,.15,.12,930,370,'noise');break;
         case 'lethal':this.sound(0,.13,.16,1380*pitch,240*pitch,'noise');this.sound(.015,.13,.14,161*pitch,67*pitch,'triangle');break;
         case 'stun':this.sound(0,.12,.092,428*pitch,184*pitch,'triangle');this.sound(.030,.12,.09,435*pitch,782*pitch,'sine');break;
-        case 'deflect':this.sound(0,.16,.17,1150,640,'triangle',.003);this.sound(.012,.18,.12,1880,1380,'sine',.004);
-          this.sound(0,.13,.16,510,312,'sine',.004,this.slowed);break;
+        case 'deflect':this.sound(0,.16,.17,1150*pitch,640*pitch,'triangle',.003);this.sound(.012,.18,.12,1880*pitch,1380*pitch,'sine',.004);
+          this.sound(0,.13,.16,510*pitch,312*pitch,'sine',.004,this.slowed);break;
+        case 'absolute-parry':
+          this.sound(0,.34,.22,220,110,'sine',.008,true);
+          this.sound(.01,.42,.17,587.3,880,'triangle',.006,true);
+          this.sound(.05,.46,.15,880,1174.6,'sine',.01,true);
+          this.sound(.09,.52,.13,1174.6,1760,'sine',.012,true);
+          this.sound(0,.22,.14,2400,620,'noise',.004,true);break;
         case 'evidence':this.sound(0,.17,.10,392,405,'sine');this.sound(.11,.25,.084,594,587,'triangle');break;
         case 'door-tear':this.sound(0,.14,.22,1630,310,'noise',.003);this.sound(.012,.22,.22,154,51,'triangle',.005);break;
         case 'door-thud':this.sound(0,.17,.23,109,49,'sine',.005);this.sound(.006,.11,.20,780,174,'noise',.003);break;

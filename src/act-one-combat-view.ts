@@ -7,8 +7,8 @@ type Pen=CanvasRenderingContext2D;
 type Pt={x:number;y:number};
 type Hit=Pt&{type:string;dx?:number;dy?:number;combo?:number;weapon?:CombatWeaponKind;pointBlank?:boolean;via?:string;kind?:string};
 const W=384,H=216,clamp=(x:number,l:number,h:number)=>Math.min(h,Math.max(l,x));
-export type CombatView={room:number;lead:number;camera:number;width:number;height:number;left:number;top:number;zoomAt:number;flashAt:number;lastFlash:number;flash:boolean;contact?:Pt;recoilAt:number;busyUntil:number;rx:number;ry:number;emptyUntil:number;tick:number};
-export const createCombatView=():CombatView=>({room:-1,lead:0,camera:0,width:W,height:H,left:0,top:0,zoomAt:-999,flashAt:-999,lastFlash:-999,flash:false,recoilAt:-999,busyUntil:-999,rx:0,ry:0,emptyUntil:-999,tick:-1});
+export type CombatView={room:number;lead:number;camera:number;width:number;height:number;left:number;top:number;zoomAt:number;parryZoom:number;absoluteZoomAt:number;flashAt:number;lastFlash:number;flash:boolean;contact?:Pt;recoilAt:number;busyUntil:number;rx:number;ry:number;emptyUntil:number;tick:number};
+export const createCombatView=():CombatView=>({room:-1,lead:0,camera:0,width:W,height:H,left:0,top:0,zoomAt:-999,parryZoom:1,absoluteZoomAt:-999,flashAt:-999,lastFlash:-999,flash:false,recoilAt:-999,busyUntil:-999,rx:0,ry:0,emptyUntil:-999,tick:-1});
 /** Mouse coordinates are undo-projected through exactly the last image the player saw. */
 export function viewPoint(p:Pt,v:CombatView):Pt{return {x:(p.x-v.camera)*v.width/W+v.left,y:p.y*v.height/H+v.top}}
 export function worldPoint(p:Pt,v:CombatView):Pt{return {x:(p.x-v.left)*W/v.width+v.camera,y:(p.y-v.top)*H/v.height}}
@@ -23,23 +23,43 @@ export function stepCombatView(v:CombatView,s:CombatState,tick:number,cursor:Pt|
   v.camera=Math.round(clamp(base+v.lead,0,Math.max(0,r.width-W)));v.tick=tick;
  }
  for(const e of events){
-  const heavy=e.type==='parry'||e.type==='body-wall'||e.type==='hit'&&(e.combo===2||e.pointBlank===true||e.via==='takedown');
+  const heavy=e.type==='parry'||e.type==='absolute-parry'||e.type==='body-wall'||e.type==='hit'&&(e.combo===2||e.pointBlank===true||e.via==='takedown');
   if(!reduced&&heavy&&s.hitStopTicks>0&&tick-v.lastFlash>=30){
    v.flashAt=v.lastFlash=tick;v.contact={x:e.x,y:e.y};
   }
-  if(e.type==='parry'||e.type==='takedown')v.zoomAt=tick;
+  if(e.type==='parry'||e.type==='clash'||e.type==='takedown')v.zoomAt=tick;
+  if(e.type==='absolute-parry')v.absoluteZoomAt=tick;
   if(e.type==='weapon-empty')v.emptyUntil=tick+24;
-  const n=e.type==='body-wall'||e.type==='parry'||e.type==='clash'||e.pointBlank?3:e.type==='hit'||e.type==='door-impact'?2:e.type==='weapon-shot'?(e.weapon==='shotgun'?3:1):e.type==='shot'&&Math.abs(e.x-p.x)<115?1:0;
-  if(n&&(!events.some(x=>x.type==='parry'||x.type==='body-wall')||heavy)){
+  const n=e.type==='absolute-parry'?4:e.type==='body-wall'||e.type==='parry'||e.type==='clash'||e.pointBlank?3:e.type==='hit'||e.type==='door-impact'?2:e.type==='weapon-shot'?(e.weapon==='shotgun'?3:1):e.type==='shot'&&Math.abs(e.x-p.x)<115?1:0;
+  if(n&&(!events.some(x=>x.type==='parry'||x.type==='absolute-parry'||x.type==='body-wall')||heavy)){
    const [x,y]=[e.dx??p.facing,e.dy??0],l=Math.hypot(x,y)||1;
    v.recoilAt=tick;v.rx=x*n/l;v.ry=y*n/l;
   }
  }
  v.flash=!reduced&&s.hitStopTicks>0&&tick-v.flashAt>=0&&tick-v.flashAt<2;
- const z=reduced?1:1+.06*Math.max(0,1-(tick-v.zoomAt)/7.2);
+ const baseZ=reduced?1:1+.06*Math.max(0,1-(tick-v.zoomAt)/7.2);
+ const slowTicks=s.parrySlowTicks??0;
+ const absAge=tick-v.absoluteZoomAt;
+ const absBoost=!reduced&&absAge>=0&&absAge<=26?.22*(1-absAge/26):0;
+ const slowBoost=!reduced&&slowTicks>0?.14*Math.min(1,slowTicks/7):0;
+ const targetBoost=Math.max(absBoost,slowBoost);
+ let z=baseZ;
+ if(!reduced&&(targetBoost>0||v.parryZoom>1.002)){
+  const goal=Math.max(baseZ,1+targetBoost);
+  v.parryZoom=v.parryZoom+(goal-v.parryZoom)*(goal>v.parryZoom?.42:.22);
+  if(targetBoost===0&&baseZ<=1&&v.parryZoom<1.004)v.parryZoom=1;
+  z=Math.max(baseZ,v.parryZoom);
+ }else v.parryZoom=1;
  v.width=Math.round(W*z);v.height=Math.round(H*z);
  const a=tick-v.recoilAt,amplitude=reduced||a<0||a>4?0:[1,-.55,.26,-.11,0][a]??0;
- v.left=Math.round((W-v.width)/2+v.rx*amplitude);v.top=Math.round((H-v.height)/2+v.ry*amplitude);
+ if(v.parryZoom>1.004&&v.width>W){
+  const fx=clamp(p.x-v.camera,0,W)/W,fy=clamp(p.y-18,0,H)/H;
+  const cx=clamp(Math.round((W-v.width)*fx),W-v.width,0);
+  const cy=clamp(Math.round((H-v.height)*fy),H-v.height,0);
+  v.left=Math.round(cx+v.rx*amplitude);v.top=Math.round(cy+v.ry*amplitude);
+ }else{
+  v.left=Math.round((W-v.width)/2+v.rx*amplitude);v.top=Math.round((H-v.height)/2+v.ry*amplitude);
+ }
 }
 const surfaces=new WeakMap<Pen,{canvas:HTMLCanvasElement;ctx:Pen}>();
 function backing(c:Pen){
