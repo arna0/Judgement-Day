@@ -14,8 +14,8 @@ export type SecurityPanelVisual={x:number;y:number;progress:number;disabled:bool
 export const DEEP_COMBAT_TUNING=Object.freeze({
  frameMs:1000/60,coyoteFrames:5,jumpBufferFrames:7,runStartFrames:4,skidFrames:5,
  slideFrames:13,slideInvulnerableFrames:8,slideCooldownFrames:32,
- attackStartupFrames:1,attackActiveFrames:3,attackRecoveryFrames:5,
- lungeDistance:48,forceLungeBonus:10,lungeAssistMin:40,lungeAssistMax:68,lungeAssistAngle:28,
+ attackStartupFrames:6,attackActiveFrames:6,attackRecoveryFrames:9,
+ lungeDistance:12,lungeAssistMin:8,lungeAssistMax:35,lungeAssistAngle:20,
  rangedTellFrames:16,meleeTellFrames:14,parryFreezeFrames:5,clashFreezeFrames:5,
  reboundFrames:7,reboundSpeed:4.5,
  takedownFrames:11,dominoStunFrames:90,throwWeaponStunFrames:150,

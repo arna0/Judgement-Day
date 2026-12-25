@@ -34,7 +34,7 @@ test('the supplied sheet covers both starts, sprint, jump and wall poses on the 
  assert.equal(maratSprite({...p,pose:'run',weapon:'smg'},0,false),undefined);
  assert.equal(maratSprite({...p,pose:'strike',style:'cqc'},0,false),undefined);
 });
-test('sprint footfalls match alternating heel contacts and the flight cel clears both boots',()=>{
+test('ordinary travel keeps a grounded support foot and alternates heel contacts across sixteen keys',()=>{
  for(const dir of [-1,1]){
   const s=room(),p=s.player;p.x=104;
   const steps:number[]=[],cycle=new Set<string>(),quiet=new Set<string>();
@@ -45,9 +45,9 @@ test('sprint footfalls match alternating heel contacts and the flight cel clears
    const spans=cel(pose);
    cycle.add(JSON.stringify(spans));quiet.add(JSON.stringify(cel(pose,true)));
    if(events.some(e=>e.type==='step'))steps.push(pose.frame);
-   assert.equal(spans.some(([,y])=>y===-1),pose.frame%8!==7);
+   assert.ok(spans.some(([,y])=>y===-1));
   }
-  assert.equal(cycle.size,16);assert.equal(quiet.size,1);assert.deepEqual(steps,[0,8,0]);
+  assert.equal(cycle.size,16);assert.equal(quiet.size,4);assert.deepEqual(steps,[0,8,0]);
  }
 });
 test('stealth has an eight-cel grounded gait and no footstep or drift in place',()=>{
@@ -85,14 +85,14 @@ test('the slide jump tucks then extends and rejoins the ordinary jump on reversa
  stepCombat(s,{left:true});assert.equal(deepHeroPose(s).style,'base');
 });
 test('a horizontal air strike tucks the boots without changing the cached grounded stance',()=>{
- const s=room();stepCombat(s,{attack:true});stepCombat(s);
+ const s=room();stepCombat(s,{attack:true});for(let i=0;i<T.attackStartupFrames;i++)stepCombat(s);
  const p=deepHeroPose(s),standing=cel(p),flying=cel({...p,airborne:true});
  assert.equal(p.pose,'strike');assert.ok(standing.some(([,y])=>y===-1));
  assert.ok(flying.every(([,y])=>y< -1));assert.deepEqual(cel(p),standing);
 });
 test('the deflection guard holds raw aim through impact even when the lunge has aim assist',()=>{
  const s=createCombat('force'),p=s.player,g=s.guards[0];
- g.x=p.x+56;g.y=p.y-12;
+ g.x=p.x+28;g.y=p.y-6;
  s.projectiles.push({id:1,x:p.x+15,y:p.y-16,vx:-3,vy:0,ttl:60,owner:g.id,reflected:false});
  stepCombat(s,{attack:true,aimX:1,aimY:0});
  const guard=deepHeroPose(s);assert.ok(p.attackY<0);

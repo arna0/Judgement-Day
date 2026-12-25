@@ -8,7 +8,7 @@ function air(chip:CombatChip,miss=false){
  Object.assign(p,{x:45,y:115,grounded:false,coyote:0});
  Object.assign(s.guards[0],{x:miss?130:68,y:115});
  stepCombat(s,{attack:true,aimX:1,aimY:0});
- stepCombat(s);
+ for(let i=0;i<T.attackStartupFrames;i++)stepCombat(s);
  return s;
 }
 function unfreeze(s:CombatState){while(s.hitStopTicks)stepCombat(s)}
@@ -33,7 +33,7 @@ test('a miss, expired contact, held jump or room retry cannot grant an extra jum
  for(let k=0;k<T.reboundFrames;k++)stepCombat(late);
  assert.ok(!stepCombat(late,{jump:true}).some(e=>e.type==='jump'));
  const s=createCombat('force'),p=s.player;
- Object.assign(s.guards[0],{x:p.x+24,y:p.y-8});
+ Object.assign(s.guards[0],{x:p.x+24,y:p.y-26});
  const log=Array.from({length:14},(_,i)=>stepCombat(s,{jump:true,attack:i===0,aimX:1,aimY:0})).flat();
  assert.ok(log.some(e=>e.type==='hit'));
  assert.deepEqual(log.filter(e=>e.type==='jump').map(e=>e.id),[undefined]);
@@ -56,6 +56,7 @@ test('a shield block gives neither the slide reset nor an airborne rebound',()=>
  Object.assign(p,{x:65,y:106,coyote:0,grounded:false,dashCooldown:16});
  Object.assign(s.guards[0],{x:88,y:106,kind:'warden',facing:-1});
  stepCombat(s,{attack:true});
- assert.ok(stepCombat(s).some(e=>e.type==='block'));
+ const ev=Array.from({length:T.attackStartupFrames},()=>stepCombat(s)).flat();
+ assert.ok(ev.some(e=>e.type==='block'));
  assert.ok(p.dashCooldown>0);assert.equal(p.motion?.rebound,0);
 });

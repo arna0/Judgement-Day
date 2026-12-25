@@ -21,6 +21,8 @@ const SETS:readonly Layout[]=[
  {door:[211,184],props:[['bottle',171,184],['wrench',369,184],['pipe',531,118]],valve:[388,166]},
  // Boiler: pipe + bottle lead into front guard & Warden; upper door hides rear sniper.
  {door:[473,141],props:[['pipe',79,184],['bottle',232,184],['wrench',467,141]],valve:[269,166]},
+ {door:[260,184],props:[['wrench',95,184],['bottle',425,184],['pipe',521,118]],valve:[470,166]},
+ {door:[231,184],props:[['pipe',78,184],['bottle',393,184],['wrench',568,124]],valve:[690,166]},
 ];
 export function createEnv(room:number):RoomEnv{
  const seed=SETS[room];if(!seed)throw new RangeError('Unknown Heat room');
@@ -48,6 +50,21 @@ function contact(x:number,y:number,nx:number,ny:number,b:Rect){
 const bounds=(d:EnvDoor):Rect=>({x:d.x-3,y:d.y-d.h,w:6,h:d.h});
 export function doorOccludes(s:CombatState,x0:number,y0:number,x1:number,y1:number):boolean{
  return !!s.env?.doors.some(d=>d.state==='closed'&&contact(x0,y0,x1,y1,bounds(d))!==Infinity);
+}
+/** Continuous hand→release sweep for a thrown game prop. A crate is exempt only
+ * when the hand itself starts inside it. An offset muzzle is not evidence of that. */
+export function handEmission(s:CombatState,x:number,y:number,dx:number,dy:number,distance:number){
+ const room=COMBAT_ROOMS[s.room],nx=x+dx*distance,ny=y+dy*distance;
+ const skipCover=room.cover.findIndex(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h);
+ let nearest=Infinity;
+ for(const w of room.walls)nearest=Math.min(nearest,contact(x,y,nx,ny,w));
+ for(let k=0;k<room.cover.length;k++)if(k!==skipCover)nearest=Math.min(nearest,contact(x,y,nx,ny,room.cover[k]));
+ for(const d of s.env.doors)if(d.state==='closed')nearest=Math.min(nearest,contact(x,y,nx,ny,bounds(d)));
+ for(const g of s.guards)if(g.mode!=='down'){
+  const h=g.stunTicks>0&&g.body?.state!=='airborne'?10:30;
+  nearest=Math.min(nearest,contact(x,y,nx,ny,{x:g.x-7,y:g.y-h,w:14,h}));
+ }
+ return {reach:nearest===Infinity?distance:Math.max(0,nearest*distance-.1),skipCover};
 }
 function nearDoor(s:CombatState){const p=s.player;return s.env.doors.find(d=>d.state==='closed'&&near(d.x,p.x,22)&&p.y>=d.y-d.h+6&&p.y-(p.crouched?12:26)<=d.y-2);}
 function nearProp(s:CombatState){if(s.env.held)return;const p=s.player;return s.env.props.find(q=>q.state==='floor'&&near(q.x,p.x,17)&&near(q.y,p.y-3,15)&&!doorOccludes(s,p.x,p.y-8,q.x,q.y));}
@@ -99,13 +116,13 @@ function swingTouches(s:CombatState,x:number,y:number,radius:number){
  return Math.hypot(dx-t*ax,dy-t*ay)<=radius;
 }
 function releaseProp(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
- const q=heldProp(s);if(!q)return;const p=s.player,r=COMBAT_ROOMS[s.room];
+ const q=heldProp(s);if(!q)return;const p=s.player;
  let dx=Number.isFinite(i.aimX)?Number(i.aimX):p.facing,dy=Number.isFinite(i.aimY)?Number(i.aimY):0;
  const len=Math.hypot(dx,dy);if(len>.01){dx/=len;dy/=len}else{dx=p.facing;dy=0}
  const x=p.x,y=p.y-(p.crouched?12:22),speed=q.kind==='bottle'?5.7:q.kind==='wrench'?5.15:4.85;
- const reach=doorOccludes(s,x,y,x+dx*7,y+dy*7)?0:7;
+ const {reach,skipCover}=handEmission(s,x,y,dx,dy,7);
  q.x=x+dx*reach;q.y=y+dy*reach;q.vx=dx*speed;q.vy=dy*speed-.12;q.spin=(dx<0?-1:1)*(q.kind==='pipe'?.095:.137);q.angle=Math.atan2(dy,dx);
- q.age=0;q.state='flying';q.skipCover=r.cover.findIndex(b=>q.x>=b.x-1&&q.x<=b.x+b.w+1&&q.y>=b.y-1&&q.y<=b.y+b.h+1);
+ q.age=0;q.state='flying';q.skipCover=skipCover;
  s.env.held=null;out.push({type:'prop-throw',x:q.x,y:q.y,id:q.id,dx,dy,facing:sign(dx,p.facing)});
 }
 function propImpact(s:CombatState,q:EnvProp,dt:number,out:CombatEvent[]){

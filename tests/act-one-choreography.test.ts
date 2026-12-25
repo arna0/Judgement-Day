@@ -5,30 +5,29 @@ import type {CombatState,CombatEvent,CombatInput} from '../src/act-one-combat.ts
 const run=(s:CombatState,n:number,i:Partial<CombatInput>={})=>Array.from({length:n},()=>stepCombat(s,i)).flat();
 const arena=(chip:'force'|'quiet'='quiet')=>{const s=createCombat(chip);s.player.x=48;s.env.doors[0].state='open';return s};
 const edges=(s:CombatState,i:Partial<CombatInput>)=>{stepCombat(s);return stepCombat(s,i)};
-test('one startup, three swept active frames, five recovery frames; pass through in player time',()=>{
- for(const direction of [1,-1]){const s=arena();s.guards=[];s.player.x=120;const x=s.player.x;
-  const states:string[]=[stepCombat(s,{attack:true,aimX:direction,aimY:0})&&s.player.attackPhase];
-  for(let t=1;t<=9;t++){stepCombat(s);states.push(s.player.attackPhase)}
-  assert.deepEqual(states,['startup','active','active','active','recovery','recovery','recovery','recovery','recovery','idle']);
-  assert.ok((s.player.x-x)*direction>=40&&(s.player.x-x)*direction<=55);
+test('six windup, six active and nine recovery frames: feet stop short of the target while the attacking hand makes contact',()=>{
+ for(const direction of [1,-1]){const s=arena();s.guards=[];s.player.x=120;const x=s.player.x,states=[];
+  for(let t=0;t<=21;t++){stepCombat(s,{attack:t===0,aimX:direction,aimY:0});states.push(s.player.attackPhase)}
+  assert.deepEqual(states,[...Array(6).fill('startup'),...Array(6).fill('active'),...Array(9).fill('recovery'),'idle']);
+  assert.ok(Math.abs((s.player.x-x)*direction-12)<1e-8);
  }
  const s=arena(),g=s.guards[0];g.x=s.player.x+21;const x=g.x;
- const ev=[...stepCombat(s,{attack:true,aimX:1,aimY:0}),...run(s,15)];
- assert.ok(s.player.x>x);assert.equal(ev.filter(v=>v.type==='hit').length,1);assert.equal(s.trial.knockouts,1);
+ const ev=[...stepCombat(s,{attack:true,aimX:1,aimY:0}),...run(s,26)];
+ assert.ok(s.player.x<x-3);assert.equal(ev.filter(v=>v.type==='hit').length,1);assert.equal(s.trial.knockouts,1);
 });
-test('the small aim cone reaches a slightly offset opponent but never steers across a closed door or behind the player',()=>{
- for(const variant of ['inside','behind','door'] as const){const s=arena(),p=s.player,g=s.guards[0];p.x=184;
-  g.x=variant==='behind'?124:244;g.y=174;g.facing=1;
+test('near-only soft aim reaches a slightly offset opponent; never steers through a door, across a room or behind the player',()=>{
+ for(const variant of ['inside','behind','door','far'] as const){const s=arena(),p=s.player,g=s.guards[0];p.x=202;
+  g.x=variant==='behind'?172:variant==='far'?264:232;g.y=177;g.facing=1;
   if(variant==='door')s.env.doors[0].state='closed';
   stepCombat(s,{attack:true,aimX:1,aimY:0});
   assert.equal(p.attackY<0,variant==='inside');
-  if(variant==='inside')assert.ok(run(s,12).some(e=>e.type==='hit'));
+  const rest=run(s,22);assert.equal(rest.some(e=>e.type==='hit'),variant==='inside');
  }
 });
 test('three contact-confirmed CQC edges cycle hook, elbow, kick; holding does not spin the combo',()=>{
  const s=arena(),out:CombatEvent[]=[];
  for(let k=0;k<3;k++){
-  out.push(...stepCombat(s));const g={...createCombat('quiet').guards[0],id:'target'+k,x:s.player.x+18};s.guards=[g];
+  while(s.player.attackPhase!=='idle'&&s.player.attackPhase!=='recovery')out.push(...stepCombat(s));out.push(...stepCombat(s));const g={...createCombat('quiet').guards[0],id:'target'+k,x:s.player.x+18};s.guards=[g];
   out.push(...stepCombat(s,{attack:true,aimX:1,aimY:0}));for(let j=0;j<20&&g.mode!=='down';j++)out.push(...stepCombat(s));
   assert.equal(g.mode,'down');assert.equal(s.player.attackCooldown,0);while(s.hitStopTicks>0)out.push(...stepCombat(s));
  }
@@ -108,7 +107,7 @@ test('receivers cannot be picked or struck through an unbroken partition; attack
  assert.equal(p.weapon,null);assert.equal(g.stunTicks,0);assert.equal(out.filter(e=>e.type==='weapon-stun').length,0);assert.equal(d.state,'closed');
 });
 test('an assisted melee direction never bends a cursor-directed return',()=>{
- const s=arena(),p=s.player,g=s.guards[0];g.x=p.x+56;g.y=p.y-12;
+ const s=arena(),p=s.player,g=s.guards[0];g.x=p.x+29;g.y=p.y-7;
  s.projectiles.push({id:501,x:p.x+15,y:p.y-16,vx:-3,vy:0,ttl:60,owner:g.id,reflected:false});
  const out=stepCombat(s,{attack:true,aimX:1,aimY:0});assert.ok(p.attackY<0,'CQC has a valid assist candidate');
  const ret=out.find(e=>e.type==='parry');assert.ok(ret);assert.equal(ret.dx,1);assert.equal(ret.dy,0);

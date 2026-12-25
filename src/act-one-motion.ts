@@ -9,7 +9,7 @@ import {airFrame,creepFrame,runFrame,STEP_DISTANCE} from './act-one-poses.ts';
 export type ActOneMotion={
  state:PlayerMotionState;age:number;lower:PlayerMotionState;lowerAge:number;gait:number;
  lastDir:number;skid:number;skidFacing:Facing;landing:number;momentum:number;waveEligible:boolean;
- aimX:number;aimY:number;wallJump:number;rest:number;rebound?:number;creep?:number;
+ aimX:number;aimY:number;wallJump:number;rest:number;guardHold?:number;shotKick?:number;rebound?:number;creep?:number;
 };
 const NEW=(p:CombatPlayer):ActOneMotion=>({state:p.grounded?'IDLE':'FALL',age:0,lower:p.grounded?'IDLE':'FALL',lowerAge:0,gait:0,
  lastDir:p.moveTicks&&p.vx?Math.sign(p.vx):0,skid:0,skidFacing:p.facing,landing:0,momentum:0,waveEligible:false,aimX:p.facing,aimY:0,wallJump:0,rest:0});
@@ -105,6 +105,11 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
   p.vx=toward(p.vx,dir*(p.crouched?.84:RUN*flowBoost),m.skid?.82:p.grounded?.68:.34);
  }
  p.attackBoost=0;actionFrame(s,i,out);
+ // Presentation listens to the shot edge, not weapon cooldown. A restored
+ // magazine, dry click or swap never plays the discharge pose.
+ const fired=out.find(e=>e.type==='weapon-shot');
+ m.shotKick=fired?(fired.weapon==='shotgun'?6:fired.weapon==='smg'?3:5):Math.max(0,(m.shotKick??0)-1);
+ m.guardHold=p.attackPhase!=='idle'||p.takedownTicks>0?29:Math.max(0,(m.guardHold??0)-1);
  const lunge=p.attackBoost||0,side=horizontal(p,r,p.vx+p.attackX*lunge,dir||p.vx);
  // Gravity stays in player time; Chrono slows the world, not the controls.
  p.vy=Math.min(6.15,p.vy+GRAVITY);
@@ -150,7 +155,7 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
  record(m,lower,display);
  m.landing=Math.max(0,m.landing-1);m.skid=Math.max(0,m.skid-1);m.wallJump=Math.max(0,m.wallJump-1);
 }
-export type DeepHeroSample={deep:true;pose:HeavyPose;style:DeepPoseStyle;frame:number;age:number;facing:Facing;armed:false;weapon:CombatWeaponKind|null;aimX:number;aimY:number;airborne:boolean;combo:number;recoil:number};
+export type DeepHeroSample={deep:true;pose:HeavyPose;style:DeepPoseStyle;frame:number;age:number;facing:Facing;armed:false;weapon:CombatWeaponKind|null;aimX:number;aimY:number;airborne:boolean;combo:number;recoil:number;crouched:boolean};
 export function deepHeroPose(s:CombatState):DeepHeroSample{
  const p=s.player,m=p.motion??NEW(p);let pose:HeavyPose='idle',frame=0,style:DeepPoseStyle='base';
  // When a pickup is held, feet follow locomotion instead of the gun's recovery.
@@ -158,9 +163,9 @@ export function deepHeroPose(s:CombatState):DeepHeroSample{
  const age=state==='TAKEDOWN'?Math.max(0,T.takedownFrames-p.takedownTicks):state===m.lower?m.lowerAge:m.age;
  let dir=p.facing,aimX=m.aimX,aimY=m.aimY;
  switch(state){
-  case 'IDLE':if(p.crouched){pose='anticipation';style='creep';frame=creepFrame(m.creep??0)}else if(m.rest>=300&&(m.rest-300)%450<27)frame=3;break;
+  case 'IDLE':if(p.crouched){pose='anticipation';style=Math.abs(p.vx)>.01?'creep':'low-guard';frame=style==='creep'?creepFrame(m.creep??0):Number((age%130)>84)}else if(!p.weapon&&m.guardHold){style='guard';frame=Number(m.guardHold<10)}else if(m.rest>=300&&(m.rest-300)%450<27)frame=3;break;
   case 'RUN_START':pose='walk';style='start';frame=Math.min(3,age);break;
-  case 'RUN':pose='run';frame=runFrame(m.gait);break;
+  case 'RUN':pose='run';if(!p.weapon&&m.guardHold)style='guard-step';frame=runFrame(m.gait);break;
   case 'SKID':pose='brake';frame=age===0?0:age<3?1:2;dir=m.skidFacing;break;
   case 'ANTICIPATION':pose='anticipation';frame=1;break;
   case 'ASCENT':case 'APEX':case 'FALL':({pose,frame}=airFrame(p.vy));break;
@@ -168,9 +173,12 @@ export function deepHeroPose(s:CombatState):DeepHeroSample{
   case 'WALL_SLIDE':pose='fall';style='wall-slide';dir=p.wallSide||dir;frame=[0,1,2,1][Math.floor(age/5)%4];break;
   case 'WALL_JUMP':pose='rise';style='wall-jump';frame=Math.min(3,age>>1);break;
   case 'SLIDE_DASH':pose='dash';frame=age<2?0:age<4?1:age<T.slideFrames-3?2:3;dir=p.dashFacing;break;
-  case 'ATTACK':pose=p.attackPhase==='startup'?'windup':'strike';frame=Math.min(2,Math.max(0,p.attackFrame-1));style='cqc';dir=p.attackFacing;aimX=p.attackX;aimY=p.attackY;break;
-  case 'RECOVERY':pose='recover';frame=Number(age>1);style='cqc';dir=p.attackFacing;aimX=p.attackX;aimY=p.attackY;break;
-  case 'TAKEDOWN':pose=age<3?'windup':age<9?'strike':'recover';frame=age<5?0:1;style='takedown';break;
+  case 'ATTACK':{
+   const pre=p.attackPhase==='startup',at=pre?p.attackFrame:p.attackFrame-T.attackStartupFrames;
+   pose=pre?'windup':'strike';frame=Math.min(2,Math.floor(Math.max(0,at)*3/(pre?T.attackStartupFrames:T.attackActiveFrames)));
+   style='cqc';dir=p.attackFacing;aimX=p.attackX;aimY=p.attackY;break;}
+  case 'RECOVERY':pose='recover';frame=Math.min(2,Math.floor(Math.max(0,p.attackFrame-T.attackStartupFrames-T.attackActiveFrames)*3/T.attackRecoveryFrames));style='cqc';dir=p.attackFacing;aimX=p.attackX;aimY=p.attackY;break;
+  case 'TAKEDOWN':pose=age<3?'windup':age<9?'strike':'recover';frame=age<3?0:age<5?1:age<9?2:age<11?3:4;style='takedown';break;
  }
  // Keep the launch low until the lead knee clears the slide. A reversal
  // cancels momentum and immediately rejoins the ordinary jump cycle.
@@ -183,5 +191,5 @@ export function deepHeroPose(s:CombatState):DeepHeroSample{
   // Reflections follow raw aim, even if a nearby target attracted the lunge.
   if(p.attackConfirmed){aimX=p.attackAimX;aimY=p.attackAimY;if(Math.abs(aimX)>.08)dir=face(aimX)}
  }
- return {deep:true,pose,style,frame,age,facing:dir,armed:false,weapon:p.weapon?.kind??null,aimX,aimY,airborne:!p.grounded,combo:p.combo??0,recoil:p.weapon?.cooldown??0};
+ return {deep:true,pose,style,frame,age,facing:dir,armed:false,weapon:p.weapon?.kind??null,aimX,aimY,airborne:!p.grounded,combo:p.combo??0,recoil:p.weapon?m.shotKick??0:0,crouched:p.crouched};
 }

@@ -2,13 +2,15 @@
  * World coordinates are native canvas pixels; actors use a sole/foot anchor.
  * The simulation owns no globals, timers, DOM, save slots or render context. */
 import {DEEP_COMBAT_TUNING as T} from './types/contracts.ts';
+import {EXTRA_ROOMS,nextActOneRoom,newRouteProgress,routeExitOpen,routeNodeTarget,activateRouteNode,routeGoal,type RouteProgress} from './act-one-route.ts';
 import {moveActOnePlayer,ensureMotion,slideInvulnerable,combatMotionHeight,type ActOneMotion} from './act-one-motion.ts';
+import {initialScan,moveSentry,hearWeapon,reportContact,chooseRelayPost} from './act-one-sentry.ts';
 import {applyGuardImpulse,stepGuardBodies} from './act-one-body.ts';
 import {dropGuardWeapon,combatWeaponTarget,pickupWeapon,releaseForProp,tossGun,fireGun,updateLooseWeapons,playerPulseContact,contactParam,type LooseCombatWeapon,type ArsenalEvent} from './act-one-arsenal.ts';
 export {combatWeaponTarget};
 import type {DroneVisual,DroneDisable,SecurityPanelVisual,CombatAttackPhase,CombatWeapon,CombatWeaponKind,CombatBodyMotion} from './types/contracts.ts';
 
-import {createEnv,envInteraction,envInteract,isSteamObscured,stepEnv,doorOccludes,reserveGuards,type RoomEnv,type EnvironmentEventType} from './act-one-env.ts';
+import {createEnv,envInteraction,envInteract,isSteamObscured,stepEnv,doorOccludes,reserveGuards,type RoomEnv,type EnvironmentEventType,type PropKind} from './act-one-env.ts';
 
 export const COMBAT_TUNING = Object.freeze({
   chronoScale:.25, strideDash:T.slideFrames, missCooldown:T.attackStartupFrames+T.attackActiveFrames+T.attackRecoveryFrames, armedWarning:T.rangedTellFrames, meleeWarning:T.meleeTellFrames,
@@ -21,7 +23,7 @@ export type HintID='crouch'|'attack'|'dash'|'chrono'|'parry'|'throw';
 export type CombatStatus='playing'|'slip'|'exit'|'complete';
 export type GuardKind='guard'|'marksman'|'warden';
 export type GuardMode='patrol'|'investigate'|'alert'|'windup'|'recovery'|'down';
-export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|EnvironmentEventType|ArsenalEvent;
+export type CombatEventType='step'|'jump'|'land'|'descend'|'dash'|'attack'|'stroke'|'hit'|'parry'|'shot'|'alert'|'evidence'|'charm'|'filter'|'slip'|'exit'|'clear'|'restart'|'hint'|'hurt'|'block'|'camera'|'tell'|'drone-tell'|'drone-shot'|'drone-down'|'drone-crash'|'panel'|'clash'|'wall-slide'|'wall-jump'|'route-node'|EnvironmentEventType|ArsenalEvent;
 export type CombatEvent={type:CombatEventType;x:number;y:number;id?:string;kind?:'ko'|'kill'|'plate'|'wound'|DroneDisable;method?:DroneDisable;facing?:Facing;dx?:number;dy?:number;via?:'melee'|'reflect'|'fire'|'takedown';weapon?:CombatWeaponKind;ammo?:number;combo?:number;pointBlank?:boolean};
 export type GuardSeed={id:string;kind:GuardKind;x:number;y:number;facing:Facing;left:number;right:number;wait:number;postRadius?:number};
 export type DroneSeed={id:string;facing:Facing;waypoints:readonly {x:number;y:number}[]};
@@ -75,6 +77,7 @@ export const COMBAT_ROOMS:readonly CombatRoom[]=[
    guard('vector-07','warden',412,184,-1,316,506,60),
    guard('boiler-03','marksman',508,141,-1,484,530,90),
   ],interactables:[brokenFilter,{id:'charm',x:630,y:184}],hints:[]},
+ ...EXTRA_ROOMS,
 ];
 export type CombatPlayer={x:number;y:number;vx:number;vy:number;facing:Facing;grounded:boolean;crouched:boolean;hp:number;hurtTicks:number;
  moveTicks:number;stride:number;dashTicks:number;dashCooldown:number;dashFacing:Facing;attackTicks:number;attackFacing:Facing;attackTargets:string[];
@@ -84,21 +87,39 @@ export type CombatPlayer={x:number;y:number;vx:number;vy:number;facing:Facing;gr
  motion?:ActOneMotion;attackPhase:CombatAttackPhase;attackFrame:number;combo:number;comboWindow:number;attackConfirmed:boolean;attackParried:boolean;
  attackAimX:number;attackAimY:number;lungeDistance:number;strokeFromX:number;strokeFromY:number;weapon:CombatWeapon|null;emptySounded:boolean;takedownTicks:number;takedownId:string|null};
 export type CombatGuard=GuardSeed & {homeX:number;hp:number;maxHp:number;alert:number;mode:GuardMode;timer:number;lookDelay:number;lastX:number;
- targetX:number;targetY:number;plateSpent:boolean;defeat:'ko'|'kill'|null;poseTime:number;stunTicks:number;shieldOpenTicks:number;kickX:number;body?:CombatBodyMotion;lastBurst?:number};
+ targetX:number;targetY:number;plateSpent:boolean;defeat:'ko'|'kill'|null;poseTime:number;stunTicks:number;shieldOpenTicks:number;kickX:number;body?:CombatBodyMotion;lastBurst?:number;walking?:boolean;postX?:number;guardBroken?:boolean};
 export type CombatDrone=DroneVisual & {vx:number;vy:number;baseY:number;waypoint:number;suspicion:number;lastX:number;
  burstTicks:number;cooldown:number;disabledAt:number|null;crashed:boolean};
 export type CombatProjectile={id:number;owner:string;x:number;y:number;vx:number;vy:number;ttl:number;reflected:boolean;friendly?:CombatWeaponKind;burst?:number;originX?:number;originY?:number;skipCover?:number};
-export type RoomRecord={kills:number;knockouts:number;evidence:boolean;charm:boolean};
-export type CombatState={filterSeen:boolean;weapons:LooseCombatWeapon[];env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
- drones:CombatDrone[];panel:SecurityPanelVisual|null;charge:number;chronoActive:boolean;chronoLatch:boolean;chargeDelay:number;hitStopTicks:number;cameraHeat:number;cameraAlarm:boolean;stealthPass:boolean;alarmed?:boolean;chain?:number;chainTicks?:number;entryWeapon?:CombatWeapon|null;slips:number;
+export type RoomRecord={kills:number;knockouts:number;evidence:boolean;charm:boolean;routeSector?:4|5;routeAccess?:'upper'|'lower'};
+export type EntryLoadout={gun:{kind:CombatWeaponKind;ammo:number}|null;prop:{kind:PropKind;id:string}|null};
+export type CombatState={extendedRoute?:boolean;routeProgress?:RouteProgress;entryLoadout?:EntryLoadout;filterSeen:boolean;weapons:LooseCombatWeapon[];env:RoomEnv;chip:CombatChip;room:number;tick:number;worldTime:number;status:CombatStatus;player:CombatPlayer;guards:CombatGuard[];projectiles:CombatProjectile[];
+ drones:CombatDrone[];panel:SecurityPanelVisual|null;charge:number;chronoActive:boolean;chronoLatch:boolean;chargeDelay:number;hitStopTicks:number;cameraHeat:number;cameraAlarm:boolean;stealthPass:boolean;alarmed?:boolean;chain?:number;chainTicks?:number;slips:number;
  trial:RoomRecord;cleared:RoomRecord[];seenHints:HintID[];hintTicks:Partial<Record<HintID,number>>;lastSlip:string|null;shotId:number;held:number};
 const blank=():RoomRecord=>({kills:0,knockouts:0,evidence:false,charm:false});
+const emptyLoadout=():EntryLoadout=>({gun:null,prop:null});
+/** Only the held slot crosses the threshold. No mutable room objects are shared:
+ * retry always reads the last entrance, not whatever was fired, picked or thrown since. */
+function readCarried(s:CombatState):EntryLoadout {
+ const w=s.player.weapon,q=s.env.props.find(a=>a.state==='held'&&a.id===s.env.held);
+ return {gun:w?{kind:w.kind,ammo:w.ammo}:null,prop:!w&&q?{kind:q.kind,id:q.id}:null};
+}
+function restoreCarried(s:CombatState,loadout:EntryLoadout){
+ const gun=loadout.gun,prop=loadout.prop;
+ s.entryLoadout={gun:gun?{...gun}:null,prop:!gun&&prop?{...prop}:null};
+ if(gun)s.player.weapon={...gun,cooldown:0};
+ else if(prop){
+  s.env.props=s.env.props.filter(q=>q.id!==prop.id);
+  s.env.props.push({...prop,state:'held',x:s.player.x,y:s.player.y-16,vx:0,vy:0,spin:0,angle:0,age:0,skipCover:-1});
+  s.env.held=prop.id;s.env.heldAt=s.tick;
+ }
+}
 const newPlayer=(y:number):CombatPlayer=>({x:29,y,vx:0,vy:0,facing:1,grounded:true,crouched:false,hp:1,hurtTicks:0,moveTicks:0,stride:0,
  dashTicks:0,dashCooldown:0,dashFacing:1,attackTicks:0,attackFacing:1,attackTargets:[],coyote:5,jumpBuffer:0,dropTicks:0,attackBuffer:0,dashBuffer:0,
  attackX:1,attackY:0,attackCooldown:0,attackBoost:0,attackOriginX:29,attackOriginY:y,pendingAimX:1,pendingAimY:0,pendingExplicit:false,attackExplicit:false,
  wallSide:0,wallKick:0,wallGrace:0,throwBuffer:0,throwX:1,throwY:0,motion:undefined,attackPhase:'idle',attackFrame:-1,combo:0,comboWindow:0,attackConfirmed:false,attackParried:false,
  attackAimX:1,attackAimY:0,lungeDistance:T.lungeDistance,strokeFromX:29,strokeFromY:y,weapon:null,emptySounded:false,takedownTicks:0,takedownId:null});
-function seedGuard(g:GuardSeed):CombatGuard{return {...g,homeX:g.x,hp:2,maxHp:2,alert:0,mode:'patrol',timer:g.wait,lookDelay:0,lastX:g.x,targetX:g.x,targetY:g.y-12,
+function seedGuard(g:GuardSeed):CombatGuard{return {...g,homeX:g.x,hp:2,maxHp:2,alert:0,mode:'patrol',timer:initialScan(g.wait),lookDelay:0,lastX:g.x,targetX:g.x,targetY:g.y-12,
  plateSpent:false,defeat:null,poseTime:0,stunTicks:0,shieldOpenTicks:0,kickX:0}}
 function seedDrone(d:DroneSeed):CombatDrone{
  const {x,y}=d.waypoints[0];
@@ -123,6 +144,8 @@ export function rehydrateCombat(s:CombatState):CombatState{
    }
   }
  }
+ // Pre-carry room entrances were always empty. Preserve live inventory without treating it as a rewind award.
+ if(s.entryLoadout===undefined)s.entryLoadout=emptyLoadout();
  const p=s.player;
  if(p.attackX===undefined || p.attackCooldown===undefined){
   p.attackX=p.attackFacing??p.facing;p.attackY=0;p.attackCooldown=Math.max(0,p.attackTicks);p.attackBoost=0;
@@ -141,30 +164,30 @@ export function rehydrateCombat(s:CombatState):CombatState{
  if(typeof s.alarmed!=='boolean')s.alarmed=false;
  if(typeof s.chain!=='number')s.chain=0;
  if(typeof s.chainTicks!=='number')s.chainTicks=0;
- if(s.entryWeapon===undefined)s.entryWeapon=null;
  for(const g of s.guards)if(g.stunTicks===undefined){g.stunTicks=0;g.shieldOpenTicks=0;g.kickX=0;}
  return s;
 }
-export function createCombat(chip:CombatChip):CombatState{return {chip,filterSeen:false,weapons:[],env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:COMBAT_ROOMS[0].guards.map(seedGuard),projectiles:[],drones:[],panel:null,
- charge:100,chronoActive:false,chronoLatch:false,chargeDelay:0,hitStopTicks:0,cameraHeat:0,cameraAlarm:false,stealthPass:false,alarmed:false,chain:0,chainTicks:0,entryWeapon:null,slips:0,trial:blank(),cleared:[],seenHints:[],hintTicks:{},
+export function createCombat(chip:CombatChip,extendedRoute=false):CombatState{return {chip,extendedRoute,routeProgress:newRouteProgress(),entryLoadout:emptyLoadout(),filterSeen:false,weapons:[],env:createEnv(0),room:0,tick:0,worldTime:0,status:'playing',player:newPlayer(floor),guards:COMBAT_ROOMS[0].guards.map(seedGuard),projectiles:[],drones:[],panel:null,
+ charge:100,chronoActive:false,chronoLatch:false,chargeDelay:0,hitStopTicks:0,cameraHeat:0,cameraAlarm:false,stealthPass:false,alarmed:false,chain:0,chainTicks:0,slips:0,trial:blank(),cleared:[],seenHints:[],hintTicks:{},
  lastSlip:null,shotId:0,held:0}}
-function enter(s:CombatState,room:number,carryWeapon:CombatWeapon|null=null){const r=COMBAT_ROOMS[room];s.room=room;s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);
- s.entryWeapon=carryWeapon?{...carryWeapon,cooldown:0}:null;
- if(s.entryWeapon)s.player.weapon={...s.entryWeapon};
- s.guards=r.guards.map(seedGuard);s.env=createEnv(room);s.weapons=[];s.filterSeen=false;
+function enter(s:CombatState,room:number,loadout:EntryLoadout=s.entryLoadout??emptyLoadout()){const r=COMBAT_ROOMS[room];s.room=room;s.routeProgress=newRouteProgress();s.status='playing';s.worldTime=0;s.player=newPlayer(r.floor);s.guards=r.guards.map(seedGuard);s.env=createEnv(room);s.weapons=[];s.filterSeen=false;restoreCarried(s,loadout);
  s.drones=(r.drones??[]).map(seedDrone);s.panel=seedPanel(r);
  s.projectiles=[];s.trial=blank();s.charge=100;s.chronoActive=false;s.chronoLatch=false;s.chargeDelay=0;s.hitStopTicks=0;s.cameraHeat=0;s.cameraAlarm=false;s.stealthPass=false;s.alarmed=false;s.chain=0;s.chainTicks=0;
  // Keep edge buttons held across the frame boundary: E must not open two doors at once.
 }
-export function retryCombat(s:CombatState):void{if(s.status==='slip'||s.status==='playing')enter(s,s.room,s.entryWeapon??null)}
+export function retryCombat(s:CombatState):void{if(s.status==='slip'||s.status==='playing'){
+ const known=s.routeProgress?.checked===true;enter(s,s.room);
+ if(known&&s.routeProgress)s.routeProgress.checked=true;
+}}
 export const restartCombatRoom=retryCombat;
 /** A live E press at a legal door requests transition; caller controls fade, then advances once. True only on the final door. */
 export function advanceCombatRoom(s:CombatState):boolean{
  if(s.status!=='exit')return false;
- s.cleared.push({...s.trial});s.trial=blank();
- if(s.room===COMBAT_ROOMS.length-1){s.status='complete';s.chronoActive=false;s.projectiles=[];return true}
- const carried=s.player.weapon&&s.player.weapon.ammo>0?{...s.player.weapon,cooldown:0}:null;
- enter(s,s.room+1,carried);return false;
+ const access=s.extendedRoute&&(s.room===4||s.room===5)&&s.routeProgress?.confirmed;
+ s.cleared.push({...s.trial,...access?{routeSector:s.room as 4|5,routeAccess:access}:{}});s.trial=blank();
+ const next=nextActOneRoom(s);
+ if(next===null){s.status='complete';s.chronoActive=false;s.projectiles=[];return true}
+ enter(s,next,readCarried(s));return false;
 }
 export function combatTotals(s:CombatState){const v=blank();for(const room of s.cleared){v.kills+=room.kills;v.knockouts+=room.knockouts;v.evidence||=room.evidence;v.charm||=room.charm}
  if(s.status!=='slip'){v.kills+=s.trial.kills;v.knockouts+=s.trial.knockouts;v.evidence||=s.trial.evidence;v.charm||=s.trial.charm}return {...v,slips:s.slips}}
@@ -184,7 +207,7 @@ export function combatNoiseRadius(s:CombatState):number{
 }
 function concealed(s:CombatState){return isHiddenInCover(s)||isSteamObscured(s,s.player.x,s.player.y-15)}
 export function canGuardSee(s:CombatState,g:CombatGuard):boolean{const p=s.player,dx=(p.x-g.x)*g.facing;
- if(g.mode==='down'||g.stunTicks>0||dx<-2||concealed(s)||isSteamObscured(s,g.x,g.y-16)||doorOccludes(s,g.x,g.y-19,p.x,p.y-16))return false;
+ if(g.mode==='down'||g.stunTicks>0||dx<-2||concealed(s)||isSteamObscured(s,g.x,g.y-16)||solidInStroke(s,g.x,g.y-19,p.x,p.y-16))return false;
  const range=g.kind==='warden'?210:g.kind==='marksman'?178:132,dy=Math.abs((p.y-(p.crouched?9:17))-(g.y-20));return dx<=range&&dy<=16+dx*(g.kind==='marksman'?.48:.35)}
 function standsOnBridge(p:CombatPlayer,r:CombatRoom):boolean{
  return p.grounded&&p.dropTicks===0&&r.platforms.some(pl=>p.x>=pl.x-2&&p.x<=pl.x+pl.w+2&&near(p.y,pl.y,.01));
@@ -252,7 +275,7 @@ function recoilFromGuard(s:CombatState,g:CombatGuard,dx:number){
  const p=s.player;p.attackBoost=0;p.attackParried=true;const side=face(p.attackOriginX-g.x,-g.facing as Facing);
  // A swept attack may have crossed the guard's X this very frame. Resolve to the
  // originating side only on a genuine block, never on a clean pass-through.
- if((p.x-g.x)*side<8)p.x=clamp(g.x+side*8,8,COMBAT_ROOMS[s.room].width-8);
+ if((p.x-g.x)*side<8)p.x=clamp(approach(p.x,g.x+side*8,2.2),8,COMBAT_ROOMS[s.room].width-8);
  p.vx=-dx*2.6;return side;
 }
 function hitGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,out:CombatEvent[]){
@@ -277,6 +300,14 @@ function hitGuard(s:CombatState,g:CombatGuard,dx:number,dy:number,hit:HitInfo,ou
   const side=recoilFromGuard(s,g,dx);p.vx=side*3.3;g.kickX=-side*2.3;g.mode='recovery';g.timer=22;p.attackCooldown=0;
   rewardFlow(s);
   out.push({...ev('clash',(p.x+g.x)/2,g.y-17,g.id),dx,dy,facing:p.attackFacing});impact(s,T.clashFreezeFrames);return;
+ }
+ // A ready baton meets an early frontal strike. The opened stance rewards
+ // a follow-up, getting behind them, or a well-timed interruption instead of HP grinding.
+ if(melee&&g.kind==='guard'&&!behind&&!overhead&&!g.guardBroken&&g.stunTicks<=0&&
+     (g.mode==='alert'||g.mode==='windup')&&g.alert>=76){
+  g.guardBroken=true;g.mode='recovery';g.timer=30;g.kickX=dx*.77;g.hp=Math.max(1,g.hp-1);
+  p.attackConfirmed=true;p.attackCooldown=0;p.comboWindow=32;
+  out.push({...ev('block',g.x+g.facing*4,g.y-19,g.id),dx,dy,via:'melee',facing:g.facing});impact(s,2);return;
  }
  finishGuard(s,g,dx,dy,hit,out);
 }
@@ -304,16 +335,14 @@ function solidInStroke(s:CombatState,x:number,y:number,nx:number,ny:number):bool
 }
 function solveLunge(s:CombatState){
  const p=s.player,x=p.x,y=p.y-(p.crouched?9:16),ax=p.pendingAimX,ay=p.pendingAimY;
- const baseLunge=T.lungeDistance+(s.chip==='force'?T.forceLungeBonus:0)+((s.chain??0)>=2?8:0);
- const maxAssist=Math.max(T.lungeAssistMax,baseLunge+14);
  let best=Infinity,target:null|{dx:number;dy:number;d:number}=null;
  for(const g of s.guards){
   if(g.mode==='down'||g.stunTicks>0)continue;
-  const dx=g.x-x,dy=g.y-16-y,d=Math.hypot(dx,dy);if(d<T.lungeAssistMin||d>maxAssist||d>=best)continue;
+  const dx=g.x-x,dy=g.y-16-y,d=Math.hypot(dx,dy);if(d<T.lungeAssistMin||d>T.lungeAssistMax||d>=best)continue;
   if((dx*ax+dy*ay)/d<Math.cos(T.lungeAssistAngle*Math.PI/180)||solidInStroke(s,x,y,g.x,g.y-16))continue;
   best=d;target={dx:dx/d,dy:dy/d,d};
  }
- p.attackX=target?.dx??ax;p.attackY=target?.dy??ay;p.lungeDistance=target?Math.min(maxAssist,target.d+4):baseLunge;
+ p.attackX=target?.dx??ax;p.attackY=target?.dy??ay;p.lungeDistance=target?clamp(target.d-13,0,T.lungeDistance):T.lungeDistance;
 }
 function actionFrame(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
  const p=s.player;
@@ -331,38 +360,39 @@ function actionFrame(s:CombatState,i:Partial<CombatInput>,out:CombatEvent[]){
  if(p.attackPhase!=='idle'){
   ++p.attackFrame;const t=p.attackFrame;
   if(t>=COMBAT_TUNING.missCooldown)clearSwing(p);
-  else {p.attackPhase=t<T.attackStartupFrames?'startup':t<T.attackStartupFrames+T.attackActiveFrames?'active':'recovery';p.attackTicks=15-t}
+  else {p.attackPhase=t<T.attackStartupFrames?'startup':t<T.attackStartupFrames+T.attackActiveFrames?'active':'recovery';p.attackTicks=COMBAT_TUNING.missCooldown-t}
  }
- const recovered=p.attackPhase==='recovery',pressedOther=p.throwBuffer&&!!(p.weapon||s.env.held)||out.some(e=>e.type==='jump'||e.type==='wall-jump'||e.type==='dash');
- if((recovered&&(pressedOther||i.right||i.left))||(p.attackConfirmed&&pressedOther))clearSwing(p);
+ const recovered=p.attackPhase==='recovery',recoveryAge=p.attackFrame-T.attackStartupFrames-T.attackActiveFrames,pressedOther=p.throwBuffer&&!!(p.weapon||s.env.held)||out.some(e=>e.type==='jump'||e.type==='wall-jump'||e.type==='dash');
+ if((recovered||p.attackConfirmed)&&pressedOther)clearSwing(p);
  if(p.throwBuffer&&p.weapon){clearSwing(p);tossGun(s,p.throwX,p.throwY,out);p.throwBuffer=0;learn(s,'throw',out);return}
  if(p.weapon){
   const edge=p.attackBuffer>0,automatic=p.weapon.kind==='smg'&&!!i.attack;
   if(!i.attack&&!edge)p.emptySounded=false;
-  const prone=edge?combatTakedownTarget(s):undefined;if(prone){startTakedown(s,prone,out);return}
   if(edge&&!p.weapon.ammo){
    // Clicking attack on an empty weapon auto-hurls it at your cursor instead of locking out melee/parry.
    const a={x:p.pendingAimX,y:p.pendingAimY};
    out.push({type:'weapon-empty',x:p.x,y:p.y-22,weapon:p.weapon.kind,ammo:0});
    clearSwing(p);tossGun(s,a.x,a.y,out);p.attackBuffer=0;learn(s,'throw',out);return;
   }
+  // A loaded firearm always fires along aim; E handles deliberate contextual takedowns.
   if((edge||automatic)&&!p.weapon.cooldown){
    const a=edge?{x:p.pendingAimX,y:p.pendingAimY}:aimVector(i,p.facing);
    const before=p.weapon.ammo;
    fireGun(s,p.weapon,a,out);p.attackBuffer=0;
    if(p.weapon.ammo<before)propagateAlert(s,p.x,p.y-16,260,out);
   }
- }else if(p.attackBuffer>0&&(p.attackPhase==='idle'||recovered||p.attackConfirmed)){
+ }else if(p.attackBuffer>0&&(p.attackPhase==='idle'||recovered&&recoveryAge>=(p.attackConfirmed?2:4))){
   const t=combatTakedownTarget(s);if(t){startTakedown(s,t,out);return}
-  p.combo=p.comboWindow>0?(p.combo+1)%3:0;p.comboWindow=22;p.attackConfirmed=false;p.attackParried=false;
+  p.combo=p.comboWindow>0?(p.combo+1)%3:0;p.comboWindow=28;p.attackConfirmed=false;p.attackParried=false;
   ensureMotion(p).rebound=0;
-  p.attackPhase='startup';p.attackFrame=0;p.attackTicks=15;p.attackCooldown=COMBAT_TUNING.missCooldown;p.attackTargets=[];p.attackBuffer=0;
+  p.attackPhase='startup';p.attackFrame=0;p.attackTicks=COMBAT_TUNING.missCooldown;p.attackCooldown=COMBAT_TUNING.missCooldown;p.attackTargets=[];p.attackBuffer=0;
   p.attackAimX=p.pendingAimX;p.attackAimY=p.pendingAimY;solveLunge(s);p.attackExplicit=p.pendingExplicit;p.attackFacing=face(Math.abs(p.attackX)>.08?p.attackX:0,p.facing);
   p.facing=p.attackFacing;p.attackOriginX=p.x;p.attackOriginY=p.y;
   out.push({...ev('attack',p.x,p.y),facing:p.facing,dx:p.attackX,dy:p.attackY,combo:p.combo});learn(s,'attack',out);
  }
  if(p.attackPhase==='active'&&!p.attackParried){
-  p.attackBoost=p.lungeDistance*[.425,.35,.225][p.attackFrame-T.attackStartupFrames];
+  if(p.attackFrame===T.attackStartupFrames)out.push({...ev('stroke',p.x,p.y),facing:p.attackFacing,dx:p.attackX,dy:p.attackY,combo:p.combo});
+  p.attackBoost=p.lungeDistance*[.08,.15,.245,.245,.18,.10][p.attackFrame-T.attackStartupFrames];
   if(p.attackY<-.05){p.grounded=false;p.coyote=0}
  }
  p.attackBuffer=Math.max(0,p.attackBuffer-1);
@@ -378,21 +408,22 @@ function swing(s:CombatState,out:CombatEvent[]){
  for(const g of s.guards){if(g.mode==='down'||p.attackTargets.includes(g.id))continue;
   // The windup is defensive only: a contact-frame clash remains possible; it
   // never inflicts a normal hit one frame too early.
-  if(start&&!(g.kind==='guard'&&g.mode==='windup'&&g.timer<=2&&g.timer>0))continue;
+  if(start&&!(g.kind==='guard'&&g.mode==='windup'&&g.timer<=2&&g.timer>0&&
+    (p.attackOriginX-g.x)*g.facing>=-2&&!(dy>.32&&p.attackOriginY<=g.y-18)))continue;
   const prone=g.stunTicks>0&&g.body?.state!=='airborne',center=g.y-(prone?4:16);
-  if(inStroke(p,g.x,center,prone?4:14,start?24:12)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,g.x,center)){
+  if(inStroke(p,g.x,center,prone?4:14,start?24:25)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,g.x,center)){
    p.attackTargets.push(g.id);hitGuard(s,g,dx,dy,{via:'melee'},out);
   }
  }
  if(start)return;
  for(const d of s.drones){if(d.alert==='disabled'||p.attackTargets.includes(d.id))continue;
   const fromAbove=s.chip==='quiet'&&!p.attackExplicit&&Math.abs(p.strokeFromX-d.x)<16&&d.y>=p.attackOriginY-6&&d.y<=p.attackOriginY+18&&p.vy>=-1;
-  if((inStroke(p,d.x,d.y,14,14)||fromAbove)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,d.x,d.y)){
+  if((inStroke(p,d.x,d.y,14,22)||fromAbove)&&!solidInStroke(s,p.strokeFromX,p.strokeFromY,d.x,d.y)){
    p.attackTargets.push(d.id);disableDrone(s,d,s.chip==='force'?'blade':'emp',out);confirmContact(p);rewardFlow(s);impact(s,COMBAT_TUNING.hitFreeze);
   }
  }
 }
-function alarm(s:CombatState,g:CombatGuard,out:CombatEvent[]){if(g.mode==='patrol'||g.mode==='investigate'){g.mode='alert';g.timer=0;g.alert=100;g.lastX=s.player.x;s.alarmed=true;out.push(ev('alert',g.x,g.y-30,g.id))}}
+function alarm(s:CombatState,g:CombatGuard,out:CombatEvent[]){if(g.mode==='patrol'||g.mode==='investigate'){g.mode='alert';g.timer=0;g.alert=100;g.lastX=s.player.x;s.alarmed=true;reportContact(s,g);out.push(ev('alert',g.x,g.y-30,g.id))}}
 function lockedAim(s:CombatState,g:CombatGuard){g.targetX=s.player.x;g.targetY=s.player.y-(s.player.crouched?8:15);g.facing=face(g.targetX-g.x,g.facing)}
 function guardTell(g:CombatGuard):CombatEvent{
  const x=g.x+g.facing*8,y=g.y-(g.kind==='guard'?17:22),dx=g.targetX-x,dy=g.targetY-y,len=Math.hypot(dx,dy)||1;
@@ -402,7 +433,8 @@ function shoot(s:CombatState,g:CombatGuard,out:CombatEvent[]){
  // Stylized memory-pulses travel toward the telegraphed point, not homing after release.
  const speed=g.kind==='warden'?3.65:3.35,ox=g.x+g.facing*10,oy=g.y-(g.kind==='warden'?24:19),dx=g.targetX-ox,dy=g.targetY-oy;
  const angle=Math.atan2(dy,Math.abs(dx)<.01?g.facing*.01:dx),fan=g.kind==='warden'?[-.13,0,.13]:[0];
- for(const d of fan)s.projectiles.push({id:++s.shotId,owner:g.id,x:ox,y:oy,vx:Math.cos(angle+d)*speed,vy:Math.sin(angle+d)*speed,ttl:145,reflected:false});
+ const skipCover=COMBAT_ROOMS[s.room].cover.findIndex(b=>ox>=b.x-1&&ox<=b.x+b.w+1&&oy>=b.y-1&&oy<=b.y+b.h+1);
+ for(const d of fan)s.projectiles.push({id:++s.shotId,owner:g.id,x:ox,y:oy,vx:Math.cos(angle+d)*speed,vy:Math.sin(angle+d)*speed,ttl:145,reflected:false,skipCover});
  out.push({...ev('shot',ox,oy,g.id),facing:g.facing,dx:Math.cos(angle),dy:Math.sin(angle)});
  propagateAlert(s,ox,oy,220,out);
 }
@@ -419,7 +451,7 @@ function updateGuard(s:CombatState,g:CombatGuard,dt:number,out:CombatEvent[]){
   g.x=clamp(g.x+g.kickX*dt,platform?.x??8,platform?platform.x+platform.w:room.width-8);g.kickX*=Math.pow(.77,dt);
  }
  if(g.mode==='down')return;
- g.poseTime+=dt;g.shieldOpenTicks=Math.max(0,g.shieldOpenTicks-dt);
+ g.walking=false;g.poseTime+=dt;g.shieldOpenTicks=Math.max(0,g.shieldOpenTicks-dt);
  if(g.stunTicks>0){g.stunTicks=Math.max(0,g.stunTicks-dt);return}
  if(g.body&&g.body.state!=='standing')return;
  if(isSteamObscured(s,g.x,g.y-15)){if(g.mode==='windup'||g.mode==='alert'){g.mode='investigate';g.timer=48;g.lookDelay=12}return}
@@ -427,53 +459,60 @@ function updateGuard(s:CombatState,g:CombatGuard,dt:number,out:CombatEvent[]){
  if(g.mode==='windup'){
   // After the warning starts the facing/aim stays locked, including the entire recovery.
   const before=g.timer;g.timer-=dt;
+  if(g.kind==='guard'&&g.timer<=6&&g.timer>0&&Math.abs(g.x-g.targetX)>13)moveSentry(s,g,g.targetX,g.facing*(g.targetX-g.x)>0?.70*dt:0);
   if(g.kind==='warden'&&before>COMBAT_TUNING.armedWarning&&g.timer<=COMBAT_TUNING.armedWarning)out.push(guardTell(g));
   if(g.timer<=0){if(g.kind==='guard'){
-   const ahead=(p.x-g.x)*g.facing;if(ahead>=-2&&ahead<=28&&near(p.y,g.y,22)&&!concealed(s)&&!doorOccludes(s,g.x,g.y-16,p.x,p.y-16))hurt(s,g.id,out);
-  }else shoot(s,g,out);
+   const ahead=(p.x-g.x)*g.facing;if(ahead>=-2&&ahead<=28&&near(p.y,g.y,22)&&!concealed(s)&&!solidInStroke(s,g.x,g.y-16,p.x,p.y-16))hurt(s,g.id,out);
+  }else{shoot(s,g,out);if(g.kind==='marksman')g.postX=chooseRelayPost(s,g)}
    g.mode='recovery';g.timer=g.kind==='warden'?46:g.kind==='marksman'?34:22;g.plateSpent=false}return;
  }
- if(g.mode==='recovery'){g.timer-=dt;if(g.timer<=0){g.mode='alert';g.timer=g.kind==='warden'?6:4}return}
+ if(g.mode==='recovery'){
+  g.timer-=dt;
+  if(g.kind==='marksman'&&g.postX!==undefined&&g.timer<29&&g.timer>6)moveSentry(s,g,g.postX,.92*dt);
+  if(g.timer<=0){g.mode='alert';g.timer=g.kind==='warden'?6:4;g.postX=undefined}
+  return;
+ }
  if(g.kind==='warden'){
-  const saw=canGuardSee(s,g),nearby=distance<135&&near(p.y,g.y,44)&&!concealed(s)&&!doorOccludes(s,g.x,g.y-16,p.x,p.y-16);
+  const saw=canGuardSee(s,g),nearby=distance<113&&near(p.y,g.y,40)&&!concealed(s)&&!solidInStroke(s,g.x,g.y-16,p.x,p.y-16);
   if((g.mode==='patrol'||g.mode==='investigate')&&(saw||nearby))alarm(s,g,out);
   if(g.mode==='alert'){g.timer-=dt;if(g.timer>0)return;g.facing=face(p.x-g.x,g.facing);
-   if(!g.postRadius&&distance>145){g.x=clamp(g.x+g.facing*.92*dt,58,COMBAT_ROOMS[s.room].width-60)}
+   if(!g.postRadius&&distance>145&&(saw||nearby))moveSentry(s,g,g.lastX=p.x,.88*dt);
    if(distance<=(g.postRadius??210)&&(saw||nearby)){lockedAim(s,g);g.mode='windup';g.timer=g.hp===1?24:31;g.plateSpent=false}}
   return;
  }
  if(g.mode==='alert'){
-  g.timer-=dt;const spotted=canGuardSee(s,g),hidden=concealed(s),close=distance<34&&near(p.y,g.y,25)&&!hidden&&!doorOccludes(s,g.x,g.y-16,p.x,p.y-16);
+  g.timer-=dt;const spotted=canGuardSee(s,g),hidden=concealed(s),close=distance<34&&near(p.y,g.y,25)&&!hidden&&!solidInStroke(s,g.x,g.y-16,p.x,p.y-16);
   if(spotted||close)g.lastX=p.x;
   // Losing the player at a crate lets suspicion cool down instead of tracking through cover.
   if(!spotted&&!close){g.alert=clamp(g.alert-.32*dt,0,100);if(g.alert<=28){g.mode='investigate';g.timer=74;g.lookDelay=13;return}}
   else g.alert=100;
   g.facing=face(g.lastX-g.x,g.facing);
   if(g.kind==='marksman'){
+   if(!spotted&&!hidden&&Math.abs(g.lastX-g.x)>18)moveSentry(s,g,g.lastX,.58*dt);
+   else if(!spotted&&hidden&&Math.abs(g.lastX-g.x)>30)moveSentry(s,g,g.lastX,.37*dt);
    if(g.timer<=0&&spotted){lockedAim(s,g);g.mode='windup';g.timer=COMBAT_TUNING.armedWarning;out.push(guardTell(g))}
   }else if(g.timer<=0&&close){lockedAim(s,g);g.mode='windup';g.timer=COMBAT_TUNING.meleeWarning;out.push(guardTell(g))}
   else if(Math.abs(g.lastX-g.x)>14){
-   const stepX=g.x+g.facing*2.05*dt;
-   // Alert melee guards push open closed doors along their lane instead of stalling behind them.
-   for(const d of s.env.doors)if(d.state==='closed'&&near(g.y,d.y,12)&&Math.abs(d.x-stepX)<14){d.state='open';d.dir=g.facing;out.push(ev('door-open',d.x,d.y-18,d.id))}
-   g.x=clamp(stepX,Math.max(10,g.left-130),Math.min(COMBAT_ROOMS[s.room].width-10,g.right+130));
+   // Alert melee guards push open closed doors once they physically reach them in pursuit.
+   for(const d of s.env.doors)if(d.state==='closed'&&near(g.y,d.y,12)&&Math.abs(d.x-g.x)<=11&&(d.x-g.x)*g.facing>0){d.state='open';d.dir=g.facing;out.push(ev('door-open',d.x,d.y-18,d.id))}
+   moveSentry(s,g,g.lastX,(spotted?2.05:1.15)*dt);
   }
   return;
  }
  const seen=canGuardSee(s,g),heard=distance<combatNoiseRadius(s)&&near(p.y,g.y,34);
  if(seen||heard){
   const closeMult=seen&&distance<85?2.2:1.35;
-  g.alert=clamp(g.alert+(seen?(p.crouched?1.45:4.2)*closeMult:2.1)*dt,0,100);g.lastX=p.x;
+  g.alert=clamp(g.alert+(seen?(p.crouched?1.45:4.2)*closeMult:2.7)*dt,0,100);g.lastX=p.x;
  }
  else g.alert=clamp(g.alert-.39*dt,0,100);
  if(g.alert>=72){alarm(s,g,out);return}
  if(g.mode==='patrol'&&g.alert>=20){g.mode='investigate';g.timer=89;g.lookDelay=12;return}
  if(g.mode==='investigate'){
-  g.lookDelay-=dt;g.timer-=dt;if(g.lookDelay<=0){g.facing=face(g.lastX-g.x,g.facing);if(Math.abs(g.lastX-g.x)>17)g.x=approach(g.x,clamp(g.lastX,g.left,g.right),.46*dt)}
+  g.lookDelay-=dt;g.timer-=dt;if(g.lookDelay<=0){g.facing=face(g.lastX-g.x,g.facing);if(Math.abs(g.lastX-g.x)>17)moveSentry(s,g,g.lastX,.66*dt)}
   if(g.timer<=0&&g.alert<13){g.mode='patrol';g.timer=31}return;
  }
- if(g.timer>0){g.timer-=dt;return}if(g.x<g.left-.5||g.x>g.right+.5){const to=clamp(g.x,g.left,g.right);g.facing=face(to-g.x,g.facing);g.x=approach(g.x,to,.55*dt);return}g.x+=g.facing*(g.kind==='marksman'?.24:.38)*dt;
- if(g.x<=g.left||g.x>=g.right){g.x=clamp(g.x,g.left,g.right);g.facing=g.facing===1?-1:1;g.timer=g.kind==='marksman'?72:46}
+ if(g.timer>0){g.timer-=dt;return}if(g.x<g.left-.5||g.x>g.right+.5){const to=clamp(g.x,g.left,g.right);g.facing=face(to-g.x,g.facing);moveSentry(s,g,to,.58*dt);return}moveSentry(s,g,g.facing===1?g.right:g.left,(g.kind==='marksman'?.40:.53)*dt);
+ if(g.x<=g.left||g.x>=g.right){g.x=clamp(g.x,g.left,g.right);g.facing=g.facing===1?-1:1;g.timer=g.kind==='marksman'?39:27}
 }
 export const DRONE_SCAN_DEPTH=94;
 const DRONE_TELL=T.rangedTellFrames, DRONE_BURST_GAP=8, HACK_TICKS=60;
@@ -581,16 +620,17 @@ function intersects(x0:number,y0:number,x1:number,y1:number,x:number,y:number,w:
  return clip(x0,x1-x0,x,x+w)&&clip(y0,y1-y0,y,y+h)}
 function updateShots(s:CombatState,dt:number,out:CombatEvent[]){const p=s.player,r=COMBAT_ROOMS[s.room],alive:CombatProjectile[]=[];
  for(const b of s.projectiles){if(s.status!=='playing')break;const x0=b.x,y0=b.y;b.x+=b.vx*dt;b.y+=b.vy*dt;b.ttl-=dt;
-  if(b.ttl<=0||b.x<0||b.x>r.width||b.y<14||b.y>r.floor+1)continue;
+  if(b.ttl<=0)continue;
   if(b.friendly){
    if(!playerPulseContact(s,b,x0,y0,out,(g,dx,dy,pointBlank)=>hitGuard(s,g,dx,dy,{via:'fire',weapon:b.friendly,pointBlank},out),idx=>disableDrone(s,s.drones[idx],'pulse',out)))alive.push(b);
    continue;
   }
-  if(doorOccludes(s,x0,y0,b.x,b.y))continue;
+  if(b.x<0||b.x>r.width||b.y<14||b.y>r.floor+1)continue;
+  if(doorOccludes(s,x0,y0,b.x,b.y)||r.walls.some(w=>intersects(x0,y0,b.x,b.y,w.x,w.y,w.w,w.h)))continue;
   // Rotate the swept segment into the stroke's reference frame: the same deflect
   // volume works for a low return, directly overhead and every diagonal.
   const quietParry=s.chip==='quiet'?2:0;
-  const inWindow=!p.weapon&&(p.attackPhase==='startup'||p.attackPhase==='active'||(s.chronoActive||quietParry>0)&&p.attackPhase==='recovery'&&p.attackFrame<=(s.chronoActive?7+quietParry:3+quietParry));
+  const inWindow=!p.weapon&&(p.attackPhase==='startup'||p.attackPhase==='active'||(s.chronoActive||quietParry>0)&&p.attackPhase==='recovery'&&p.attackFrame<=(s.chronoActive?T.attackStartupFrames+T.attackActiveFrames+3+quietParry:T.attackStartupFrames+T.attackActiveFrames-1+quietParry));
   if(!b.reflected&&inWindow&&(p.attackAimX*b.vx+p.attackAimY*b.vy)<-.12){
    const cx=p.strokeFromX,cy=p.strokeFromY,ax=p.attackAimX,ay=p.attackAimY;
    const extended=Math.max(0,(p.x-cx)*ax+(p.y-(p.crouched?9:16)-cy)*ay);
@@ -613,8 +653,9 @@ function updateShots(s:CombatState,dt:number,out:CombatEvent[]){const p=s.player
    const hit=s.guards.find(g=>{if(g.mode==='down')return false;const prone=g.stunTicks>0&&g.body?.state!=='airborne',h=prone?7:29,w=prone?20:12;return intersects(x0,y0,b.x,b.y,g.x-w/2,g.y-h,w,h)});if(hit){const len=Math.hypot(b.vx,b.vy)||1;hitGuard(s,hit,b.vx/len,b.vy/len,{via:'reflect'},out);continue}
   }
   else{
-   // Foreground cover intercepts pulse traces. Neither a crouched body in cover nor a dash is punished behind it.
-   if(r.cover.some(c=>intersects(x0,y0,b.x,b.y,c.x,c.y,c.w,c.h)))continue;
+   // Foreground cover intercepts pulse traces (ignoring only the shooter's own starting crate until cleared).
+   if(r.cover.some((c,idx)=>idx!==b.skipCover&&intersects(x0,y0,b.x,b.y,c.x,c.y,c.w,c.h)))continue;
+   if(b.skipCover!==undefined&&b.skipCover>=0){const c=r.cover[b.skipCover];if(!c||b.x<c.x-1||b.x>c.x+c.w+1||b.y<c.y-1||b.y>c.y+c.h+1)b.skipCover=-1}
    const hh=combatMotionHeight(p);if(!slideInvulnerable(p)&&intersects(x0,y0,b.x,b.y,p.x-5,p.y-hh,10,hh)){hurt(s,b.owner,out);continue}
   }
   alive.push(b)
@@ -624,25 +665,28 @@ export function remainingThreats(s:CombatState):number{
  return s.guards.filter(g=>g.id!=='relay-shield'&&g.mode!=='down').length;
 }
 export function canExitCombat(s:CombatState):boolean{
+ if(!routeExitOpen(s))return false;
  const cleared=remainingThreats(s)===0;
  if(cleared)return true;
- // Rooms 0-2 allow a true Ghost Stealth clear (zero alarms, zero detection), never slide-spamming alerts.
- if(s.room<3&&!s.alarmed)return s.room===0?s.stealthPass:true;
+ // Non-boss rooms allow a true Ghost Stealth clear (zero alarms), never slide-spamming alerts.
+ if(s.room!==3&&!s.alarmed)return s.room===0?s.stealthPass:true;
  return false;
 }
 export function combatExitHint(s:CombatState):string|null{
  if(canExitCombat(s))return null;
+ const goal=routeGoal(s);if(goal&&!routeExitOpen(s))return goal;
  const left=remainingThreats(s);
  if(s.room===3)return `Зачисти котельную (${left}). Щит пробивай с тыла, сверху, дробовиком или броском.`;
  return s.alarmed?`Тревога! Выход заблокирован — устрани охрану (${left}).`:'Пройди незамеченным [S] или зачисти комнату.';
 }
-export function combatInteraction(s:CombatState):'evidence'|'charm'|'filter'|'exit'|'locked'|'descend'|'hack'|'pickup'|'open-door'|'weapon'|'takedown'|null{
+export function combatInteraction(s:CombatState):'evidence'|'charm'|'filter'|'exit'|'locked'|'descend'|'hack'|'pickup'|'open-door'|'weapon'|'takedown'|'route-node'|null{
  const p=s.player,r=COMBAT_ROOMS[s.room];
  for(const item of r.interactables){
   if(item.id==='charm'&&!s.filterSeen)continue;
   if(!near(p.x,item.x,23)||!near(p.y,item.y,16))continue;
   if(item.id==='filter'){if(!s.filterSeen&&canExitCombat(s))return 'filter'}else if(!s.trial[item.id])return item.id;
  }
+ if(routeNodeTarget(s))return 'route-node';
  if(nearPanel(s))return 'hack';
  // The rightmost bridge ends above the switchboard door; do not offer a door while still on it.
  const exitReach=s.room===2?36:26;
@@ -664,6 +708,16 @@ function seeFilter(s:CombatState,out:CombatEvent[]){
 }
 function interact(s:CombatState,out:CombatEvent[]){const action=combatInteraction(s),p=s.player;if(action==='locked'){out.push(ev('block',p.x,p.y,'door'));return}
  if(p.takedownTicks)return;
+ if(action==='route-node'){
+ const n=activateRouteNode(s);if(!n)return;
+ // The network-access route is higher/costlier to reach and shuts down local
+ // surveillance; manual authorization simply opens the sector's exit.
+ if(n.phase==='upper'&&s.panel&&!s.panel.disabled){s.panel.disabled=true;s.panel.progress=1;s.cameraHeat=0;s.cameraAlarm=false;
+  for(const d of s.drones)disableDrone(s,d,'panel',out);
+  s.projectiles=s.projectiles.filter(b=>!s.drones.some(d=>d.id===b.owner));
+ }
+ out.push(ev('route-node',n.x,n.y-20,n.id));return;
+ }
  if(action==='weapon'){pickupWeapon(s,out);return}
  if(action==='takedown'){const g=combatTakedownTarget(s);if(g)startTakedown(s,g,out);return}
  if(action==='pickup'||action==='open-door'){if(action==='pickup'&&p.weapon)releaseForProp(s,out);envInteract(s,action,out);return}
@@ -678,7 +732,7 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
  const held=(i.jump?1:0)|(i.dash?2:0)|(i.attack?4:0)|(i.interact?8:0)|(i.throw?16:0),pressed=held&~s.held;s.held=held;
  if(s.status!=='playing')return out;s.tick++;const p=s.player;
  if(pressed&1)p.jumpBuffer=T.jumpBufferFrames;if(pressed&2)p.dashBuffer=5;
- if(pressed&4){const a=aimVector(i,p.facing);p.pendingAimX=a.x;p.pendingAimY=a.y;p.pendingExplicit=a.explicit;p.attackBuffer=6}
+ if(pressed&4){const a=aimVector(i,p.facing);p.pendingAimX=a.x;p.pendingAimY=a.y;p.pendingExplicit=a.explicit;p.attackBuffer=p.weapon?9:8}
  if(pressed&16){const a=aimVector(i,p.facing);p.throwX=a.x;p.throwY=a.y;p.throwBuffer=1}
  if(s.hitStopTicks>0){s.hitStopTicks--;if(pressed&8)interact(s,out);return out}
  if((s.chainTicks??0)>0){s.chainTicks=Math.max(0,(s.chainTicks??0)-1);if(s.chainTicks===0)s.chain=0}
@@ -691,6 +745,7 @@ export function stepCombat(s:CombatState,i:Partial<CombatInput>={}):CombatEvent[
  stepEnv(s,p.throwBuffer?{...i,aimX:p.throwX,aimY:p.throwY}:i,p.throwBuffer>0,dt,out);p.throwBuffer=0;
  if(out.some(e=>e.type==='prop-throw'))learn(s,'throw',out);
  updateLooseWeapons(s,dt,out);
+ for(const e of out)if(e.type==='weapon-shot')hearWeapon(s,e);
  swing(s,out);updatePanel(s,!!i.interact,out);updateCamera(s,dt,out);
  for(const g of s.guards){if(s.status!=='playing')break;updateGuard(s,g,dt,out)}
  if(s.status==='playing')stepGuardBodies(s,dt,out);

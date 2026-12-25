@@ -10,7 +10,7 @@ function room(n:number){const s=createCombat('quiet');for(let i=0;i<n;i++){s.sta
 const inputE=(s:CombatState)=>{stepCombat(s);return stepCombat(s,{interact:true});};
 test('the first blind corner contains a usable wrench and a ground-level shutter in front of the smoking sentry and squad',()=>{
  const s=room(0),g=s.guards[0],w=s.env.props.find(q=>q.kind==='wrench')!,d=s.env.doors[0];
- assert.equal(s.guards.length,3);assert.ok(s.player.x<w.x&&w.x<d.x&&d.x<g.x&&g.facing===1&&g.timer>200);
+ assert.equal(s.guards.length,3);assert.ok(s.player.x<w.x&&w.x<d.x&&d.x<g.x&&g.facing===1&&g.timer>0&&g.timer<=40);
  assert.equal(d.y,g.y);s.player.x=w.x;assert.equal(combatInteraction(s),'pickup');
  assert.ok(combatHints(s).some(h=>h.id==='throw'&&h.text.includes('[F]')));
  assert.ok(inputE(s).some(e=>e.type==='prop-pickup'));stepCombat(s,{throw:true});

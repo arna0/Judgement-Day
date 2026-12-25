@@ -8,7 +8,8 @@ import {createHash} from 'node:crypto';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
-import {createCombat} from '../src/act-one-combat.ts';
+import {advanceCombatRoom,createCombat} from '../src/act-one-combat.ts';
+import {routeReview} from '../src/content/act-one.ts';
 import {FILTER_CASE_ID,FILTER_CASSETTE_KEY} from '../src/act-one-filter-save.ts';
 const url=pathToFileURL(resolve(process.env.JD_HTML||'dist/Judgement-Day-Cassette-I.html'));
 const artifactDigest=async()=>createHash('sha256').update(await readFile(url)).digest('hex');
@@ -36,13 +37,27 @@ async function open({save=null,mobile=false}={}){
  const state=()=>page.evaluate(()=>{const s=window.judgementCassette;if(!s)return null;const {chapter,tick,age,x,chip,news,pack,ada,adaRoute,honesty,truth,lock,stat,kiosk}=s;return {chapter,tick,age,x,chip,news,pack,ada,adaRoute,honesty,truth,lock,stat,kiosk}});
  const key=async k=>{await page.keyboard.down(k);await tick(1);await page.keyboard.up(k);await tick(1)};
  const click=async sel=>{const b=await page.locator(sel).boundingBox();assert.ok(b&&b.width>0&&b.height>0,'visible: '+sel);await page.mouse.click(b.x+b.width/2,b.y+b.height/2);await tick(1)};
- const utterances=new Set();
- const collect=async()=>{const visible=await page.locator('body').innerText();assert.doesNotMatch(visible,oldStory);if(await page.locator('#a1-dialog').isVisible())utterances.add(await page.locator('#a1-voice').textContent())};
- const sayUntil=async(done,max=40)=>{for(let i=0;i<max;i++){if(await done(await state()))return;await collect();await key('Enter')};throw Error('Dialogue did not reach waypoint: '+JSON.stringify(await state())+' / '+await page.locator('#a1-line').textContent())};
+ const utterances=new Set(),images=new Set();let layouts=0;
+ const collect=async()=>{
+  const visible=await page.locator('body').innerText();assert.doesNotMatch(visible,oldStory);
+  if(!await page.locator('#a1-dialog').isVisible())return;
+  const u=await page.locator('#a1-voice').textContent();utterances.add(u);
+  // Test the real currently printed paragraph and every active choice, at its
+  // actual game scale. No text injection, artificial font sizing or auto-scroll.
+  const frame=await page.evaluate(()=>{
+   const box=document.querySelector('#game').getBoundingClientRect(),line=document.querySelector('#a1-line');
+   const all=[line,document.querySelector('#a1-dialog'),...document.querySelectorAll('#a1-choices button')];
+   return {line:line.textContent,good:all.every(n=>{const b=n.getBoundingClientRect();return b.x>=box.x-1&&b.y>=box.y-1&&b.right<=box.right+1&&b.bottom<=box.bottom+1&&n.scrollWidth<=n.clientWidth+1})};
+  });
+  assert.ok(frame.good,'dialogue HUD spilled outside the game at '+(mobile?'360px':'960px')+': '+u);layouts++;
+  const cue=/пустого кармана|Подпись моя\. В клинике/u.test(frame.line)?'the-clinic':/правый каблук не щёлкает два раза/u.test(frame.line)?'ada-recognises-the-boot':/Я не за карандашом следил/u.test(frame.line)?'the-eraser':null;
+  if(output&&cue&&!images.has(cue)&&u.endsWith(frame.line)&&frame.line.length>15){images.add(cue);await page.screenshot({path:join(output,(mobile?'mobile-':'desktop-')+cue+'.png')})}
+ };
+ const sayUntil=async(done,max=85)=>{for(let i=0;i<max;i++){if(await done(await state()))return;await collect();await key('Enter')};throw Error('Dialogue did not reach waypoint: '+JSON.stringify(await state())+' / '+await page.locator('#a1-line').textContent())};
  const walk=async to=>{await page.keyboard.down('KeyD');try{for(let n=0;n<660;n+=8){const s=await state();assert.equal(s.chapter,'street');if(s.x>=to-2){assert.ok(Math.abs(s.x-to)<23);return}await tick(8)}}finally{await page.keyboard.up('KeyD')}throw Error('Did not reach street x='+to)};
  const shot=async name=>{if(output)await page.screenshot({path:join(output,name+'.png')})};
  await tick(2);assert.ok(await state(),'expanded game fixture loaded');
- return {ctx,page,tick,state,key,click,collect,sayUntil,walk,shot,utterances,finish:async()=>{assert.deepEqual(errors,[]);await ctx.close()}};
+ return {ctx,page,tick,state,key,click,collect,sayUntil,walk,shot,utterances,finish:async()=>{assert.deepEqual(errors,[]);assert.ok(layouts>0,'at least one visible line was measured');await ctx.close()}};
 }
 async function opening(intro,ada,{prologue=false,wait=false,mobile=false}={}){
  const t=await open({mobile});const {page,tick,state,key,click,collect,sayUntil,walk,shot,utterances}=t;
@@ -101,7 +116,7 @@ async function result(kills,receipt,charm,response,label){
  assert.equal((await state()).chapter,'escape');await tick(212);await key('Enter');assert.equal((await state()).chapter,'review');
  await sayUntil(async s=>s.chapter==='protocol'||charm&&await page.locator('#a1-choice-truth').isVisible());
  if(charm){await click('#a1-choice-'+response);await tick(36);await sayUntil(s=>s.chapter==='protocol',65)}
- const transcript=[...utterances].join('\n'),folder=await page.locator('#a1-paper-content').innerText();assert.doesNotMatch(folder,oldStory);
+ const transcript=[...utterances].join('\n');assert.doesNotMatch(transcript,/Терминал пустил/u,'legacy four-room saves must not acquire a route after the fact');const folder=await page.locator('#a1-paper-content').innerText();assert.doesNotMatch(folder,oldStory);
  assert.equal((await state()).stat.hasLog,receipt);assert.equal((await state()).stat.hasCharm,charm);assert.equal((await state()).truth,charm&&response==='truth');
  assert.match(folder,kills?/Сверить показания/iu:receipt?/Приобщено к делу/iu:/Оставить открытым/iu);
  assert.match(folder,receipt?/Документы: Квитанция приёмки №88/u:/Документы: нет/u);
@@ -111,6 +126,24 @@ async function result(kills,receipt,charm,response,label){
  if(kills&&receipt)assert.match(transcript,/всё равно приобщу/iu);
  assert.equal(await page.locator('#a1-next-tape').isDisabled(),true);assert.equal(await page.locator('#a1-act-two').isDisabled(),false);
  await shot('04-protocol-'+label);await t.finish();console.log('CHECKPOINT FIXTURE '+label+': '+kills+' kill(s), receipt='+receipt+', memory='+charm+', response='+response+' → '+folder.split('\n')[0]+'.');
+}
+// A labelled transport fixture: commit the two sector confirmations through
+// production's ledger, reload, and require the final speakers to recall just
+// those decisions. This is not presented as a live journey through the rooms.
+async function witnessedRoute(g,d) {
+ const save=makeSave(0,false,false);const c=createCombat(save.chip,true);
+ for(let i=0;i<6;i++){
+  if(c.room===4||c.room===5)c.routeProgress={checked:true,confirmed:c.room===4?g:d};
+  c.status='exit';advanceCombatRoom(c);
+ }
+ assert.equal(c.status,'complete');assert.equal(c.cleared.length,6);save.combat=c;
+ const t=await open({save,mobile:g==='lower'});await t.tick(212);await t.key('Enter');
+ await t.sayUntil(s=>s.chapter==='protocol');
+ const expected=routeReview(g,d).map(l=>l.speaker+': '+l.text);
+ const allCandidates=new Set(['upper','lower'].flatMap(a=>['upper','lower'].flatMap(b=>routeReview(a,b).map(l=>l.speaker+': '+l.text))));
+ assert.deepEqual([...t.utterances].filter(v=>allCandidates.has(v)),expected,'wrong route or order');
+ const stats=(await t.state()).stat;assert.equal(stats.hasLog,false);assert.equal(stats.hasCharm,false);await t.finish();
+ console.log('CHECKPOINT ROUTE RECALL: '+g+'/'+d+'; '+expected.length+' correct spoken lines; no invented loot.');
 }
 // Same absolute tape time, same native face crop, same later line. Fast-forwarding an
 // earlier insert must not put the glasses back on after the visible removal gesture.
@@ -140,6 +173,7 @@ try{
  await result(0,false,true,'truth','private-memory-only');
  await result(0,true,true,'private','document-and-private-memory');
  await result(1,true,false,null,'force-with-document');
+ for(const g of ['upper','lower'])for(const d of ['upper','lower'])await witnessedRoute(g,d);
  const fast=await glassesFrame(false),unhurried=await glassesFrame(true),stillWearing=await glassesFrame(false,false);
  const mismatches=(a,b)=>a.reduce((n,v,i)=>n+Number(v!==b[i]),0);
  assert.equal(mismatches(fast,unhurried),0,'native Voronova face pixels changed after skipping the receipt insert; glasses must stay on the desk');
@@ -147,5 +181,5 @@ try{
  console.log('CINEMATIC: after skipping or dwelling on receipt insert, the later glasses-off face has identical pixels.');
  assert.equal(await artifactDigest(),testedDigest,'standalone replaced while the suite was running; re-test one immutable build');
  console.log('Standalone SHA-256: '+testedDigest);
- console.log('✓ 3 physical-input starts and 4 labelled review fixtures, offline. All expected choices, deadlines and dossier separations passed.');
+ console.log('✓ 3 physical-input starts, 4 legacy review fixtures and 4 committed two-sector route combinations, offline. All expected choices, deadlines and dossier separations passed.');
 }finally{await browser.close();}

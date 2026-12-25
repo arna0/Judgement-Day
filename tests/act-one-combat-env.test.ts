@@ -108,12 +108,11 @@ test('actual controller: shutter stun → Chrono → a returned shot reaches the
   s.guards=s.guards.filter(g=>g.id==='relay-01'||g.id==='relay-02');
   until(()=>s.player.x>=131,{right:true});until(()=>!!s.panel?.disabled,{interact:true});step();
   until(()=>s.player.x>=154,{right:true});step({interact:true});step();assert.equal(s.env.held,'loose-2-0');
-  // Start the new 48px lunge from the bottle-side seam, not from the old
-  // stationary strike's contact point inside the heavy's warning radius.
-  until(()=>s.player.x>=182,{right:true});
+  // Close to a real strike distance; the revised CQC never teleports 48 px.
+  until(()=>s.player.x>=192,{right:true});
   const windup=step({attack:true,aimX:1,aimY:0});assert.ok(windup.some(e=>e.type==='attack'));
   assert.ok(!windup.some(e=>e.type==='door-impact'),'startup only');
-  until(()=>log.some(e=>e.type==='door-impact'&&e.id==='relay-01'),{},5);
+  until(()=>log.some(e=>e.type==='door-impact'&&e.id==='relay-01'),{},24);
   assert.ok(log.some(e=>e.type==='door-impact'&&e.id==='relay-01'));assert.ok(!s.chronoActive);
   const marks=s.guards.find(g=>g.id==='relay-02')!,heavy=s.guards.find(g=>g.id==='relay-shield')!;
   until(()=>marks.mode==='windup'&&marks.timer<=5,{},150);
@@ -122,10 +121,17 @@ test('actual controller: shutter stun → Chrono → a returned shot reaches the
   const pulse=s.projectiles.find(q=>q.owner===marks.id&&!q.reflected)!;
   step({chrono:true,attack:true,aimX:marks.x-s.player.x,aimY:marks.y-18-(s.player.y-16)});
   assert.equal(pulse.reflected,true);assert.ok(log.some(e=>e.type==='parry'&&e.id===marks.id));
-  // No simultaneous close-quarters swipe can explain defeating the shooter.
-  until(()=>marks.mode==='down',{chrono:true},90);
+  // A reassigned guard can cross the line and take the first *physical* return.
+  // Stand your ground and aim a second pulse, rather than letting a shot phase through him.
+  for(let k=0;k<260&&marks.mode!=='down';k++){
+   const inbound=s.projectiles.find(q=>q.owner===marks.id&&!q.reflected&&q.x-s.player.x<35&&q.x>s.player.x);
+   step({chrono:!!inbound,attack:!!inbound&&!(s.held&4)&&s.player.attackPhase==='idle',
+    aimX:marks.x-s.player.x,aimY:marks.y-18-(s.player.y-16)});
+  }
+  assert.equal(marks.mode,'down');
   assert.ok(Math.abs(marks.x-s.player.x)>30);assert.ok(!s.player.attackTargets.includes(marks.id));
   assert.ok(!s.projectiles.some(q=>q.id===pulse.id));assert.equal(marks.defeat,chip==='quiet'?'ko':'kill');
+  assert.ok(log.some(e=>e.type==='hit'&&e.id===marks.id&&e.via==='reflect'));
   until(()=>s.player.x>=heavy.x-60&&s.player.dashCooldown===0,{right:true,chrono:true},100);
   assert.ok((s.player.x-heavy.x)*heavy.facing>0,'in front of shield before sliding');
   const burst=step({right:true,chrono:true,dash:true});assert.ok(burst.some(e=>e.type==='dash'));

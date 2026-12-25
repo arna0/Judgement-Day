@@ -1,3 +1,4 @@
+import {DEEP_COMBAT_TUNING as T} from '../src/types/contracts.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createActOneExposure,paintActOneGhosts,paintActOneTracer,resetActOneExposure} from '../src/act-one-chrono-fx.ts';
@@ -27,7 +28,7 @@ test('the implant contour starts on contact, survives hit stop and disappears on
   return c.blobs;
  };
  stepCombat(s,{attack:true});assert.equal(draw().length,0);
- stepCombat(s);assert.ok(s.hitStopTicks>0);
+ for(let i=0;i<T.attackStartupFrames;i++)stepCombat(s);assert.ok(s.hitStopTicks>0);
  const ink=draw();assert.ok(ink.length>draw(true).length&&draw(true).length>0);
  while(s.hitStopTicks){stepCombat(s);assert.deepEqual(draw(),ink)}
  stepCombat(s,{dash:true});assert.equal(draw().length,0);
@@ -65,7 +66,7 @@ test('thrown and reflected tracers follow measured travel vector, not actor faci
 });
 test('upward parry shakes upward and quiet arcs contain no lethal smear colours',()=>{
  for(const chip of ['force','quiet'] as const){
-  const s=createActOneAftermath();stepActOneAftermath(s,{room:2,floor:184,clockMs:0,chip,events:[{type:'attack',x:120,y:160,dx:0,dy:-1},{type:'parry',x:120,y:111,dx:0,dy:-1}]});
+  const s=createActOneAftermath();stepActOneAftermath(s,{room:2,floor:184,clockMs:0,chip,events:[{type:'stroke',x:120,y:160,dx:0,dy:-1},{type:'parry',x:120,y:111,dx:0,dy:-1}]});
   assert.deepEqual(actOneAftermathShake(s),[0,-3]);assert.deepEqual(actOneAftermathShake(s,true),[0,0]);
   stepActOneAftermath(s,{room:2,floor:184,clockMs:48,chip});
   const c=new Pen();paintActOneAftermath(c.as(),s,{cameraX:5,pass:'front',hero:{x:123,y:150}});

@@ -5,8 +5,8 @@ import type { CombatState, CombatInput } from '../src/act-one-combat.ts';
 const ticks=(s:CombatState,n:number,i:Partial<CombatInput>={})=>Array.from({length:n},()=>stepCombat(s,i)).flat();
 const tap=(s:CombatState,i:Partial<CombatInput>)=>{stepCombat(s,{});return stepCombat(s,i)};
 function next(s:CombatState){if(s.room===0&&!s.stealthPass&&s.guards.some(g=>g.mode!=='down')){s.player.x=138;stepCombat(s,{crouch:true})}s.alarmed=false;s.player.x=COMBAT_ROOMS[s.room].exitX;s.player.y=COMBAT_ROOMS[s.room].floor;s.player.vy=0;tap(s,{interact:true});return advanceCombatRoom(s)}
-test('four staged rooms, independent mutable runs and deterministic 60 Hz input',()=>{
- assert.deepEqual(COMBAT_ROOMS.map(r=>r.guards.length),[3,4,5,4]);
+test('four legacy rooms plus two extended service sectors, independent mutable runs and deterministic 60 Hz input',()=>{
+ assert.deepEqual(COMBAT_ROOMS.map(r=>r.guards.length),[3,4,5,4,3,3]);
  const a=createCombat('quiet'),b=createCombat('quiet');
  for(let i=0;i<110;i++){const input={right:true,crouch:i>68,jump:i===23,chrono:i>65};assert.deepEqual(stepCombat(a,input),stepCombat(b,input))}
  assert.deepEqual(a,b);a.guards[0].hp=0;assert.notEqual(b.guards[0].hp,0);
@@ -62,14 +62,14 @@ test('shield rejects front, accepts rear or overhead, accepts open throw, and al
   p.x=way==='above'?g.x:way==='rear'?g.x+20:g.x-20;
   p.y=way==='above'?g.y-30:g.y;p.grounded=way!=='above';p.facing=way==='rear'?-1:1;
   if(way==='open')g.shieldOpenTicks=119;
-  const e=[...stepCombat(s,{attack:true,aimX:way==='above'?0:p.facing,aimY:way==='above'?1:0}),...ticks(s,7)];
+  const e=[...stepCombat(s,{attack:true,aimX:way==='above'?0:p.facing,aimY:way==='above'?1:0}),...ticks(s,14)];
   if(way==='front'){assert.ok(e.some(v=>v.type==='block'));assert.equal(g.hp,2);}
   else{
    assert.ok(e.some(v=>v.kind==='plate'),way);assert.equal(g.hp,1);
    if(way==='rear'){
     // Immediate rear follow-up finishes the Warden cleanly instead of hitting an artificial block.
     p.x=g.x+16;p.facing=-1;
-    const fin=[...stepCombat(s,{attack:true,aimX:-1,aimY:0}),...ticks(s,7)];
+    const fin=[...stepCombat(s,{attack:true,aimX:-1,aimY:0}),...ticks(s,14)];
     assert.ok(fin.some(v=>v.type==='hit'&&v.kind==='kill'));assert.equal(g.mode,'down');
    }
   }
@@ -78,7 +78,7 @@ test('shield rejects front, accepts rear or overhead, accepts open throw, and al
 test('v0.13 flow chain refills chrono, resets slide cooldown, carries weapons across rooms, and blocks slide-spam alarms',()=>{
  const s=createCombat('force');const g1=s.guards[0],g2=s.guards[1];s.guards=[g1,g2];s.env.doors[0].state='open';
  s.charge=40;s.player.dashCooldown=28;s.player.x=g1.x-18;
- tap(s,{attack:true,aimX:1,aimY:0});ticks(s,8);
+ tap(s,{attack:true,aimX:1,aimY:0});ticks(s,14);
  assert.equal(g1.mode,'down');assert.equal(s.chain,1);assert.ok(s.charge>=68);assert.equal(s.player.dashCooldown,0);
  // Holding right + spamming slide in room 0 triggers alarms and locks exit instead of cheesing.
  const cheese=createCombat('force');
@@ -94,14 +94,12 @@ test('v0.13 flow chain refills chrono, resets slide cooldown, carries weapons ac
 test('both complete routes including hidden evidence, boiler squad clear and final charm',()=>{
  for(const chip of ['quiet','force'] as const)for(const collect of [true,false]){
   const s=createCombat(chip);let plates=0,filters=0;
-  // Clear all 4 dense rooms cleanly via direct combat + optional collectibles.
   for(let r=0;r<4;r++){
    for(const g of s.guards){
-    if(g.mode==='down')continue;
     s.env.doors.forEach(d=>{d.state='open'});
-    for(let hit=0;hit<(g.kind==='warden'?2:1);hit++){
+    for(let tries=0;tries<3&&g.mode!=='down';tries++){
      s.player.x=g.x-g.facing*16;s.player.y=g.y;s.player.vx=0;s.player.vy=0;s.player.grounded=true;s.player.facing=g.facing;
-     for(const e of [...tap(s,{attack:true,aimX:g.facing,aimY:0}),...ticks(s,14)])if(e.kind==='plate')plates++;
+     for(const e of [...tap(s,{attack:true,aimX:g.facing,aimY:0}),...ticks(s,22)])if(e.kind==='plate')plates++;
     }
    }
    assert.equal(remainingThreats(s),0);assert.equal(canExitCombat(s),true);

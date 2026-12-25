@@ -5,6 +5,8 @@ import {drawWorldPortrait} from './world-portraits.ts';
 import {ACT1_STREET,paintActOneStreet,paintActOneRoom,paintActOnePrologue} from './act-one-scenes.ts';
 import {createCombat,rehydrateCombat,stepCombat,advanceCombatRoom,retryCombat,combatTotals,combatExitHint,combatInteraction,combatWeaponTarget,combatTakedownTarget,combatCameraX,cameraFocusX,combatNoiseRadius,remainingThreats,canExitCombat,COMBAT_ROOMS,type CombatState,type CombatInput} from './act-one-combat.ts';
 import {pointOnFrame,aimAtPoint,keyboardDirection,type AimPoint} from './act-one-aim.ts';
+import {routeArtIndex,routeGoal,routeNodeTarget,type RouteNodeId} from './act-one-route.ts';
+import {paintRouteEquipment} from './act-one-route-art.ts';
 import {environmentPrompt} from './act-one-env.ts';
 import {deepHeroPose} from './act-one-motion.ts';
 import {airFrame,creepFrame,runFrame,STEP_DISTANCE} from './act-one-poses.ts';
@@ -81,12 +83,12 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  let x:number=ACT1_STREET.start,y:number=ACT1_STREET.floor,vy=0,facing:1|-1=1,ground=true,moveTicks=0,jumpWas=false,streetBuffer=0,coyote=0;
  let current:readonly Line[]=[],lineAt=0,choices:Choice[]=[],complete:(()=>void)|null=null,dialogueKey='',cutKey='',cutAt=0,lastAudioCut='',cutLetterbox=false,previousLetterbox=false;
  let glassesOff=false,adaRoute:Checkpoint['adaRoute']=null,archive:ArchiveEntry|null=null;
- let lineStart=0,instant=false,readableAt=-1,kioskAt=-1,irisAt=-500;
+ let lineStart=0,instant=false,readableAt=-1,kioskAt=-1,irisAt=-500,voicePrinted=0,voiceAt=-500;
  let kioskExitAt=-1000,kioskExitVoice:"marat"|"ada"="ada",newsAt=-1000,familyAt=-1000;
  let thoughtUntil=-1,bagBendUntil=-1,streetDash=0,streetDashLock=0,markUntil=-1,lastRetry=-1;
  const lineState=()=>current[lineAt]?story.readDialogueBeat(current[lineAt],(tick-lineStart)*dt,instant||reduced||chapter==='rewind'):{text:'',complete:true,glitch:false,slow:false};
  const expired=(o:Choice)=>o.tone==='red'&&readableAt>=0&&(tick-readableAt)*dt>=story.interruptWindowMs;
- function resetLine(){lineStart=tick;instant=false;readableAt=-1;dialogueKey=''}
+ function resetLine(){lineStart=tick;instant=false;readableAt=-1;dialogueKey='';voicePrinted=0;voiceAt=-500}
  function thought(kicker:string,text:string,ticks=280){el('thought').classList.remove('a1-broadcast');setText(el('thought-kicker'),kicker);setText(el('thought-text'),text);thoughtUntil=tick+ticks}
  function mark(text:string){el('mark').dataset.chip=chip;setText(el('mark'),text);markUntil=tick+83}
  
@@ -125,6 +127,10 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   combat=v.combat?rehydrateCombat(v.combat):null;elapsed=clamp(safe(v.elapsed,0),0,8640000);chapter=v.chapter;y=ACT1_STREET.floor;
  }
  try{archive=readArchiveEntry(localStorage.getItem(PREF));if(!query.has('fresh')){const v=readFilterCheckpoint(localStorage.getItem(KEY));if(v)patch(v)}}catch{}
+ // The fresh marker is a one-shot launch command. Leaving it in the address
+ // bar made ordinary F5 ignore newly committed checkpoints.
+ if(query.has('fresh'))try{const clean=new URL(location.href);clean.searchParams.delete('fresh');history.replaceState(history.state,'',clean.href)}catch{}
+
  function store(where:Checkpoint['chapter']){
   const data:Checkpoint={v:2,caseId:FILTER_CASE_ID,chip,chapter:where,streetX:x,news,pack,ada,adaRoute,honesty,truth,combat:combat?sameJSON(combat):null,elapsed};
   try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}
@@ -169,7 +175,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  const seeStreet=()=>{lock=false;el('paper').hidden=true;el('dossier').setAttribute('aria-expanded','false');returnStreet();mark(chip==='quiet'?'✓ ТИХИЙ ШАГ / МЕДКАРТА':'✓ БЕРСЕРК-М2 / МЕДКАРТА');sound.play('paper');effect('rewind')};
  function talkAda(){
   kioskAt=tick;thoughtUntil=-1;moveTicks=0;
-  if(ada){show([{speaker:'Ада',text:'Карта у тебя. Дверь справа от киоска.',mood:'calm'}],returnStreet);return}
+  if(ada){show(story.adaAftermath(adaRoute),returnStreet);return}
   show(story.interactionLines.ada.slice(0,-1),()=>ask(story.interactionLines.ada.at(-1)!,story.adaOptions.map(o=>({id:o.id,label:o.label,tone:o.tone,pick:()=>adaReply(o.id)}))));
  }
  function adaReply(id:string){
@@ -210,14 +216,14 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    {x:ACT1_STREET.terminal,y:145,label:news?'Снова прочесть сводку':'Прочесть сводку',go:()=>{news=true;const [ad,reply]=story.interactionLines.news;thought(ad.text,reply.text,510);newsAt=tick;el('thought').classList.add('a1-broadcast');store('street')}},
    {x:ACT1_STREET.bag,y:164,label:pack?'Осмотреть рюкзак снова':'Осмотреть армейский рюкзак',go:()=>{pack=true;bagBendUntil=tick+39;thought('Марат / про себя',story.interactionLines.pack[0].text);store('street')}},
    {x:ACT1_STREET.ada,y:145,label:ada?'Поговорить с Адой':'Поговорить с Адой',go:talkAda},
-   {x:ACT1_STREET.door,y:135,label:ada?'Открыть служебный вход':'Нужна ключ-карта Ады',go:()=>{if(ada){combat=createCombat(chip);store('heat');jumpTo('door')}else message('Ада у киоска может открыть узел «Тепло».')}},
+   {x:ACT1_STREET.door,y:135,label:ada?'Открыть служебный вход':'Нужна ключ-карта Ады',go:()=>{if(ada){combat=createCombat(chip,!(query.has('test')&&query.get('route')==='legacy'));store('heat');jumpTo('door')}else message('Ада у киоска может открыть узел «Тепло».')}},
   ];
   return targets.find(t=>Math.abs(t.x-x)<28)??null;
  }
  function startReview(){
   if(!combat)return;effect('rec');
-  const stat=statOf();
-  show(story.legalReview(stat),()=>{
+  const stat=statOf(),route=(sector:4|5)=>combat?.cleared.find(r=>r.routeSector===sector)?.routeAccess??null;
+  show([...story.legalReview(stat),...story.routeReview(route(4),route(5))],()=>{
    if(!stat.hasCharm){finishReview([]);return}
    ask(story.familyQuestion[0],story.familyOptions.map(o=>({id:o.id,label:o.label,pick:()=>{
     if(o.truth&&!truth)honesty++;truth=o.truth;finishReview(story.familyReview(statOf(),truth).slice(1));
@@ -296,10 +302,10 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     if(combat&&chapter==='heat'){
      const guide=document.createElement('details');
      const title=document.createElement('summary');title.textContent='Памятка: узел «Тепло»';guide.append(title);
-     ptext(guide,'ЛКМ — выпад к курсору. J — по направлению WASD или стрелок. Попал или отбил импульс — цепь +28% Хроно и сброс подката.');
+     ptext(guide,'ЛКМ — выпад к курсору (с оружием — выстрел). J — по направлению WASD или стрелок. Попал или отбил импульс — цепь +28% Хроно и сброс подката.');
      ptext(guide,'Shift / ПКМ — удерживай для Хроно ×¼. Q — подкат. R — мгновенный рестарт комнаты. V после зачистки — повтор 1×.');
-     ptext(guide,'Пустой ствол на ЛКМ/J автоматически летит во врага. Огнестрел всегда летален; Тихий шаг требует сдержанности.');
-     ptext(guide,'E — открыть дверь, поднять предмет или выйти. F — бросить. Дверь можно выбить ударом/подкатом; вентиль срывается ударом.');
+     ptext(guide,'Пустой ствол на ЛКМ/J автоматически летит во врага. Огнестрел всегда летален; оружие и предметы переносятся между комнатами.');
+     ptext(guide,'E — открыть дверь, проверить терминал, поднять предмет, добить или выйти. F — бросить. Дверь выбивается ударом/подкатом.');
      p.append(guide);
     }
     if(combat&&chapter==='heat')button('Начать комнату заново',()=>{
@@ -307,6 +313,11 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
      ptext(board,'Только текущая попытка будет сброшена.');
      button('Да, начать комнату заново',()=>{if(combat){retryCombat(combat);closePaper();roomStart()}},board);
      button('Отмена',()=>openPaper(),board);
+    },b);
+    if(['street','heat'].includes(chapter))button('Новая кассета I (6 комнат)',()=>{
+     b.replaceChildren();ptext(b,'Текущая точка «Фильтра» будет заменена новым прохождением. Архив прежней кассеты останется.');
+     button('Да, начать новую кассету',()=>{try{localStorage.removeItem(KEY)}catch{};const url=new URL(location.href);url.search='?fresh';if(query.has('test'))url.searchParams.set('test','expanded');location.href=url.href},b);
+     button('Отмена',()=>openPaper(),b);
     },b);
     button('Классическая версия',()=>{const url=new URL(location.href);url.search='?legacy';location.href=url.href},b);
    }
@@ -363,6 +374,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const j=keymap[e.code];
   if(j&&(chapter==='heat'||chapter==='street')){
    e.preventDefault();
+   if(e.repeat&&!sources.has(e.code))return;
    if(!e.repeat&&!sources.has(e.code)){
     queued.add(j);setActionLead(j,j==='throw'&&pointerLead);
     if(e.code==='KeyW'||e.code==='ArrowUp'){aimKeys.add(e.code);pendingAimKeys.add(e.code)}
@@ -462,7 +474,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(i.attack||i.throw||combat.player.weapon){
    const p=combat.player;
    const fromPointer=i.attack||i.throw?aimFromPoint:pointerLead&&mouseReticle;
-   const aim=fromPointer&&aimPoint?aimAtPoint(worldPoint(aimPoint,view),0,p.x,p.y,p.crouched,p.facing):
+   const aim=fromPointer&&aimPoint?aimAtPoint(worldPoint(aimPoint,view),0,p.x,p.y,p.crouched,p.facing,p.weapon&&!i.throw?(p.crouched?13:19):undefined):
     keyboardDirection(Number(!!i.right)-Number(!!i.left),Number(!!i.crouch)-Number(heldUp()),p.facing);
    Object.assign(i,aim);
   }
@@ -478,9 +490,12 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    switch(e.type){
     case 'dash':effect('dash');break;
     case 'panel':message('Питание снято. Дроны и камера отключены.');break;
-    case 'attack':if(!struck)effect(chip==='quiet'?'stun':'lethal');break;
+    case 'stroke':if(!struck)effect(chip==='quiet'?'stun':'lethal');break;
     case 'hit':if(e.kind!=='plate'){fxEvent=chip==='quiet'?'stun':'lethal';fxAt=tick;sound.playCombo(fxEvent as 'stun'|'lethal',tick)}break;
     case 'parry':effect('deflect');break;
+    case 'route-node':{
+     effect('evidence');const id=e.id as RouteNodeId;show(story.routeLines(id),()=>{jumpTo('heat');store('heat')});return;
+    }
     case 'evidence':effect('evidence');show(story.interactionLines.log,()=>jumpTo('heat'));return;
     case 'filter':thought('Марат / армейский ящик',story.interactionLines.filter[0].text,260);break;
     case 'charm':memorySubject='charm';effect('memory');current=story.interactionLines.flashback;choices=[];lineAt=0;jumpTo('memory');return;
@@ -493,7 +508,12 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     case 'exit':
      if(advanceCombatRoom(combat)){
       jumpTo('escape');store('escape');
-     }else{effect('door');roomStart()}
+     }else{
+      // Only held locomotion crosses an ordinary doorway. Rewind, dialogue
+      // and attack/interact edges still disarm, so E cannot open two doors.
+      const moving=[...sources].filter(([,job])=>job==='left'||job==='right');
+      effect('door');roomStart();for(const [source,job] of moving)sources.set(source,job);
+     }
      return;
     case 'clear':message('Проход свободен. Проверь помещение перед выходом.');break;
     case 'block':if(e.id==='door')message(combatExitHint(combat)||'Выход пока закрыт.');break;
@@ -504,6 +524,14 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(lock)return;
   tick++;age++;elapsed++;
   for(const cue of filterSoundCues(chapter,age))sound.play(cue);
+  if(current[lineAt]&&['intro','interrupt','talk','review'].includes(chapter)){
+   const spoken=lineState().text;
+   if(spoken.length>voicePrinted&&!instant&&!reduced&&tick-voiceAt>=6){
+    const latest=spoken.slice(voicePrinted).match(/[а-яёa-z]/iu)?.[0];
+    if(latest&&spoken.length<current[lineAt].text.length){sound.syllable(current[lineAt].speaker,latest,spoken.length);voiceAt=tick}
+   }
+   voicePrinted=spoken.length;
+  }
   if(choices.some(o=>o.tone==='red')&&readableAt<0&&lineState().complete)readableAt=tick;
   const i=HELD();
   if(i.left||i.right||i.jump||i.attack||i.dash||!(combat&&chapter==='heat'?combat.player.grounded:ground))idleSince=tick;
@@ -620,6 +648,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   // existing story fallback). Place the key where E works, never over a crate off-screen.
   if(object&&Math.abs(p.x-object.x)<=28)return key(object.id,object.x,object.y-26,object.x,object.y,
    object.id==='filter'?'Осмотреть ящик':object.id==='evidence'?'Считать квитанцию №88':'Осмотреть брелок');
+  if(action==='route-node'){const n=routeNodeTarget(s);if(n)return key(n.id,n.x,n.y-39,n.x,n.y,n.label)}
   if(action==='takedown'){const g=combatTakedownTarget(s);if(g)return key('takedown',g.x,g.y-18,g.x,g.y,'Добивание')}
   if(action==='weapon'){const w=combatWeaponTarget(s);if(w)return key('weapon',w.x,w.y-8,w.x,w.y+2,'Подобрать оружие')}
   if(action==='hack'&&s.panel)return key('hack',s.panel.x,s.panel.y-10,s.panel.x,s.panel.y+16,'Удерживать: отключить охрану');
@@ -656,7 +685,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     }
    }
    renderActOneCinematic(c,{direction,elapsedMs:cutMs,clockMs:tick*dt,tapeClockMs:elapsed*dt,speaker:who,
-    typing:!!item&&!lineState().complete,evidence:getActOneCutEvidence(item),letterTick:lineState().text.length,recording:!tapeStopped(),
+    typing:!!item&&['Марат','Воронова'].includes(item.speaker)&&!lineState().complete,evidence:getActOneCutEvidence(item),letterTick:lineState().text.length,recording:!tapeStopped(),
     doctorGlassesOff:glassesOff,rewinding:chapter==='rewind',reduced,previousLetterbox});
    if(chapter==='intro'&&tick-irisAt<25)paintFilterTapeIris(c,tick-irisAt,reduced);
   }else if((chapter==='replay'&&replayState)||(combat&&(chapter==='heat'||chapter==='talk'||chapter==='memory'))){
@@ -667,8 +696,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    camera=playing?view.camera:combatCameraX(sim);
    const [dx,dy]=playing?[0,0]:actOneAftermathShake(aftermath,reduced);
    if(dx||dy)drawRect(c,'#07090e',0,0,W,H);
-   c.save();c.translate(dx,dy);paintActOneRoom(c,sim.room,room,camera,sim.worldTime,reduced);
-   paintCombatEnvironment(c,sim,camera,reduced);
+   c.save();c.translate(dx,dy);paintActOneRoom(c,routeArtIndex(sim.room),room,camera,sim.worldTime,reduced);
+   paintCombatEnvironment(c,sim,camera,reduced);paintRouteEquipment(c,sim,camera,reduced);
    paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,pass:'back'});
    paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
    actors(camera);
@@ -700,7 +729,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(chapter==='talk'){
    const item=current[lineAt],key='world|'+lineAt+'|'+(item?.text??'');
    if(key!==cutKey){cutKey=key;cutAt=tick;lastAudioCut=''}
-   if(kioskAt>=0)kioskFaces({age:tick-kioskAt,speaker:item?.speaker==='Марат'?'marat':'ada',talking:!!item&&!lineState().complete,clock:tick,reduced,emotion:item?.mood,letterTick:lineState().text.length});
+   if(kioskAt>=0)kioskFaces({age:tick-kioskAt,speaker:item?.speaker==='Марат'?'marat':'ada',talking:!!item&&['Марат','Ада'].includes(item.speaker)&&!lineState().complete,clock:tick,reduced,emotion:item?.mood,letterTick:lineState().text.length});
    const familyTick=tick-familyAt;
    if(familyTick>=0&&familyTick<12&&!reduced){
     // A single held negative, not the separate two-second charm memory or a strobe.
@@ -757,7 +786,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const stopHold=current[lineAt]?.direction==='turn-off-recorder'?Math.max(0,(tick-cutAt)*dt-(reduced?0:420)):0;
   const counterMs=chapter==='rewind'&&!reduced?elapsed*dt-(tick-cutAt)*dt*3:elapsed*dt-stopHold;
   const seconds=Math.floor(Math.max(0,counterMs)/1000);setText(el('time'),String(Math.floor(seconds/3600)).padStart(2,'0')+':'+String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0'));
-  const goal=chapter==='street'?(ada?'Найти фильтр: служебный вход в «Тепло».':'Найти Аду. Для глаза нужен фильтр.'):heat?(combat?.filterSeen?'Найти выход из «Тепла».':'Найти списанный глазной фильтр.'):'';
+  const goal=chapter==='street'?(ada?'Найти фильтр: служебный вход в «Тепло».':'Найти Аду. Для глаза нужен фильтр.'):heat?(combat&&routeGoal(combat)||(combat?.filterSeen?'Найти выход из «Тепла».':'Найти списанный глазной фильтр.')):'';
   const note=tick<noticeUntil?notice:goal;
   const busy=heat&&(tick<=view.busyUntil||combatIsBusy(combat!,true));
   setHidden(el('goal'),!note||lock||cut||chapter==='replay'||!!choices.length||busy||heat&&note===label);setText(el('goal'),note);el('goal').classList.toggle('a1-dim',tick>=noticeUntil&&age>240);

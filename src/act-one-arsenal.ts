@@ -1,14 +1,14 @@
 /** Bounded, deterministic inventory for the four simulated Heat rooms. A magazine is
- * a one-room resource; props, ammo and in-flight pulses all survive a local checkpoint. */
+ * a carried resource; only the equipped magazine or prop crosses the next door. */
 import {COMBAT_ROOMS} from './act-one-combat.ts';
 import type {CombatEvent,CombatGuard,CombatProjectile,CombatState,Facing} from './act-one-combat.ts';
 import {DEEP_COMBAT_TUNING as T} from './types/contracts.ts';
 import type {CombatWeapon,CombatWeaponKind} from './types/contracts.ts';
-import {doorOccludes,breachWithPulse} from './act-one-env.ts';
+import {doorOccludes,breachWithPulse,handEmission} from './act-one-env.ts';
 import {applyGuardImpulse} from './act-one-body.ts';
 
 export type LooseCombatWeapon={id:string;kind:CombatWeaponKind;ammo:number;state:'loose'|'thrown';x:number;y:number;vx:number;vy:number;spin:number;angle:number;age:number;bounces:number;settled:boolean;skipCover:number};
-export type ArsenalEvent='weapon-drop'|'weapon-pickup'|'weapon-throw'|'weapon-stun'|'weapon-shot'|'weapon-empty'|'takedown';
+export type ArsenalEvent='weapon-drop'|'weapon-pickup'|'weapon-throw'|'weapon-stun'|'weapon-shot'|'weapon-empty'|'surface-hit'|'takedown';
 const magazines={pistol:7,shotgun:4,smg:15} as const;
 const cadence={pistol:8,shotgun:19,smg:4} as const;
 const sign=(x:number,d:Facing):Facing=>x<-.0001?-1:x>.0001?1:d;
@@ -66,20 +66,25 @@ export function releaseForProp(s:CombatState,out:CombatEvent[]){
 }
 export function tossGun(s:CombatState,dx:number,dy:number,out:CombatEvent[]):boolean{
  const p=s.player,w=p.weapon;if(!w)return false;p.weapon=null;p.emptySounded=false;p.attackBuffer=0;
- const cy=p.y-(p.crouched?10:17),reach=doorOccludes(s,p.x,cy,p.x+dx*6,cy+dy*6)?0:6;
- const q=mkDrop(s,w.kind,w.ammo,p.x+dx*reach,cy+dy*reach,dx*8,dy*8-.28,'thrown');q.spin=sign(dx,p.facing)*.48;
+ const cy=p.y-(p.crouched?10:17),{reach,skipCover}=handEmission(s,p.x,cy,dx,dy,6);
+ const q=mkDrop(s,w.kind,w.ammo,p.x+dx*reach,cy+dy*reach,dx*8,dy*8-.28,'thrown');q.skipCover=skipCover;q.spin=sign(dx,p.facing)*.48;
  out.push({type:'weapon-throw',id:q.id,x:q.x,y:q.y,dx,dy,weapon:w.kind,ammo:w.ammo,facing:sign(dx,p.facing)});return true;
 }
+export function weaponMuzzle(kind:CombatWeaponKind,crouched:boolean){return {originOffsetY:crouched?13:19,reach:kind==='pistol'?13:kind==='smg'?15:18}}
 export function fireGun(s:CombatState,w:CombatWeapon,a:Vec,out:CombatEvent[]):void{
  const p=s.player;if(w.cooldown>0)return;
  if(!w.ammo){if(!p.emptySounded)out.push({type:'weapon-empty',x:p.x,y:p.y-22,weapon:w.kind,ammo:0});p.emptySounded=true;return}
  w.ammo--;w.cooldown=cadence[w.kind];p.emptySounded=false;
  const base=Math.atan2(a.y,a.x),spread=w.kind==='shotgun'?[-.16,-.08,0,.08,.16]:w.kind==='smg'?[[0,-.046,.031,-.018,.052][w.ammo%5]]:[0];
- const cy=p.y-(p.crouched?10:16),reach=doorOccludes(s,p.x,cy,p.x+a.x*7,cy+a.y*7)?0:7;
+ const anchor=weaponMuzzle(w.kind,p.crouched),cy=p.y-anchor.originOffsetY;
+ const inCover=COMBAT_ROOMS[s.room].cover.findIndex(b=>p.x>=b.x&&p.x<=b.x+b.w&&cy>=b.y&&cy<=b.y+b.h);
+ const leading=firstObstacle(s,p.x,cy,p.x+a.x*anchor.reach,cy+a.y*anchor.reach,inCover,true);
+ // No muzzle beyond a nearer body/partition: the travel ray starts just before the first contact.
+ const reach=Number.isFinite(leading.t)?Math.max(0,leading.t*anchor.reach-.1):anchor.reach;
  const x=p.x+a.x*reach,y=cy+a.y*reach,speed=w.kind==='shotgun'?7.7:w.kind==='smg'?8.6:9.3,burst=++s.shotId;
  for(const offset of spread){const dir=base+offset;s.projectiles.push({id:++s.shotId,owner:'marat',x,y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,
    ttl:w.kind==='shotgun'?30:67,reflected:false,friendly:w.kind,burst,originX:p.x,originY:cy,
-   skipCover:COMBAT_ROOMS[s.room].cover.findIndex(b=>x>=b.x-1&&x<=b.x+b.w+1&&y>=b.y-1&&y<=b.y+b.h+1)});
+   skipCover:inCover});
  }
  if(w.kind==='shotgun'){
   p.vx=clamp(p.vx-a.x*3.45,-8,8);p.vy=clamp(p.vy-a.y*4.1,-7.6,7);if(a.y>.15){p.grounded=false;p.coyote=0;}
@@ -91,6 +96,14 @@ function firstObstacle(s:CombatState,x:number,y:number,nx:number,ny:number,ignor
  let best:Contact={t:Infinity,kind:'wall',index:-1};
  const pick=(t:number,kind:Contact['kind'],index:number)=>{if(t<best.t)best={t,kind,index}};
  const r=COMBAT_ROOMS[s.room];
+ if(includeDrones){
+  // Outside edges terminate the swept segment AFTER checking nearer targets; even a
+  // steep game pulse cannot skip a floor-level target on its last sub-segment.
+  if(nx<0&&nx<x)pick((0-x)/(nx-x),'wall',-1);
+  if(nx>r.width&&nx>x)pick((r.width-x)/(nx-x),'wall',-1);
+  if(ny<14&&ny<y)pick((14-y)/(ny-y),'wall',-1);
+  if(ny>r.floor&&ny>y)pick((r.floor-y)/(ny-y),'wall',-1);
+ }
  for(const w of r.walls)pick(contactParam(x,y,nx,ny,w),'wall',0);
  for(const [k,b] of r.cover.entries())if(k!==ignoreCover)pick(contactParam(x,y,nx,ny,b),'wall',k);
  for(const [k,d] of s.env.doors.entries())if(d.state==='closed')pick(contactParam(x,y,nx,ny,{x:d.x-3,y:d.y-d.h,w:6,h:d.h}),'door',k);
@@ -134,7 +147,11 @@ export function updateLooseWeapons(s:CombatState,dt:number,out:CombatEvent[]){
 export function playerPulseContact(s:CombatState,b:CombatProjectile,x:number,y:number,out:CombatEvent[],
  onGuard:(g:CombatGuard,dx:number,dy:number,pointBlank:boolean)=>void,onDrone:(id:number)=>void):boolean{
  const hit=firstObstacle(s,x,y,b.x,b.y,b.skipCover??-1,true);clearCover(s,b,b.x,b.y);if(hit.t===Infinity)return false;
- if(hit.kind==='door'&&b.friendly==='shotgun')breachWithPulse(s,x,y,b.x,b.y,out);
+ if(hit.kind==='wall'||hit.kind==='door'){
+  const id='surface-'+b.burst;
+  if(!out.some(e=>e.type==='surface-hit'&&e.id===id))out.push({type:'surface-hit',id,x:x+(b.x-x)*hit.t,y:y+(b.y-y)*hit.t,dx:-b.vx,dy:-b.vy,facing:b.vx>0?-1:1,weapon:b.friendly});
+  if(hit.kind==='door'&&b.friendly==='shotgun')breachWithPulse(s,x,y,b.x,b.y,out);
+ }
  if(hit.kind==='drone')onDrone(hit.index);
  if(hit.kind==='guard'){
   const g=s.guards[hit.index];if(g.lastBurst!==b.burst){g.lastBurst=b.burst;

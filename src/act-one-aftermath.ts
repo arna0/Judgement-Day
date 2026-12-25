@@ -111,9 +111,10 @@ function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean,chip:'quiet'
   if(![e.x,e.y].every(Number.isFinite))return;
   const seed=++s.serial,d=e.facing===-1?-1:1,method=e.method??e.kind;
   switch(e.type){
-    case 'attack':
+    case 'stroke':
       for(let i=s.impacts.length-1;i>=0;i--)if(s.impacts[i].kind==='slash'||s.impacts[i].kind==='surge')s.impacts.splice(i,1);
       impact(s,e,chip==='force'?'slash':'surge');return;
+    case 'surface-hit': impact(s,e,'block');if(!reduce)dust(s,e,3,'brass',seed,2.2);return;
     case 'clash': impact(s,e,'clash');if(!reduce)dust(s,e,12,'brass',seed,5.7);return;
     case 'door-breach': case 'door-impact':
       impact(s,e,'breach');if(!reduce)dust(s,e,e.type==='door-breach'?11:6,'brass',seed,4.8);return;
@@ -345,8 +346,9 @@ function paintStroke(c:Brush,p:Readonly<CombatPlayer>,force:boolean,camera:numbe
     return;
   }
   // A hook sweeps down, an elbow cuts upward, a kick drives straight through.
-  const length=(foot?24:p.combo===1?17:21)+[0,4,1][k];
-  const end=foot?.74:[.14,.75,1.1][k],begin=foot?-.74:[-1.04,-.98,-.32][k];
+  const beat=Math.min(2,Math.floor(k*3/T.attackActiveFrames));
+  const length=(foot?24:p.combo===1?17:21)+[0,4,1][beat];
+  const end=foot?.74:[.14,.75,1.1][beat],begin=foot?-.74:[-1.04,-.98,-.32][beat];
   for(let j=0;j<=38;j++){
     const t=j/38,angle=begin+(end-begin)*t;
     const u=length*Math.cos(angle)-5*(1-t),v=Math.sin(angle)*(foot?10:18);

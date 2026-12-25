@@ -110,7 +110,7 @@ function ring(c:Pen,x:number,y:number,age:number,radius:number,reduce:boolean){
 /** A few streaks of pipe water on the plate lip, not moving hazards. Shadows stay
  * below the footing so the wet patches never read as holes in the floor. */
 function leaks(c:Pen,s:CombatState,cam:number,reduced:boolean){
- const floor=COMBAT_ROOMS[s.room].floor,age=reduced?14:s.worldTime,worldXs=[[95,377],[276,487],[350,702],[95,447]][s.room];
+ const floor=COMBAT_ROOMS[s.room].floor,age=reduced?14:s.worldTime,worldXs=[[95,377],[276,487],[350,702],[95,447],[276,740],[95,702]][s.room];
  for(const x of worldXs){const sx=x-cam;if(!at(sx,-20,404))continue;
   const t=mod(age+x,119),h=s.room===3?42:49;
   r(c,'#293a47',sx-12,floor+3,25,1);r(c,'#43545d',sx-7,floor+4,10,1);r(c,'#58616a',sx+6,floor+4,4,1);

@@ -274,6 +274,14 @@ const SYNTH_BASS=[73.42,73.42,87.31,73.42,98.0,87.31,110.0,98.0,73.42,73.42,58.2
 const SYNTH_LEAD=[293.66,0,349.23,0,329.63,0,261.63,293.66,293.66,0,440.0,0,392.0,349.23,329.63,0] as const;
 const SYNTH_STEP_MS=60_000/128/4;
 const audioFinite=(v:number)=>Number.isFinite(v)?clamp01(v):0;
+/** Restrained text cadence: distinct textures rather than synthetic spoken dialogue.
+ * Punctuation (and therefore authored silent pauses) never makes a sound. */
+export function dialogueCadence(speaker:string,letter:string,index:number){
+ if(!/[а-яёa-z]/iu.test(letter))return null;
+ const base=speaker==='Марат'?107:speaker==='Воронова'?167:speaker==='Ада'?193:speaker==='Терминал'?374:speaker==='Дочь'?252:142;
+ const variation=1+((index%7)-3)*.018;
+ return {frequency:base*variation,gain:speaker==='Терминал'?.029:.038,length:speaker==='Терминал'?.027:.046};
+}
 /** Entirely local synthesized cassette foley. No fetch, no ambient autoplay and no effect on gameplay. */
 export class ActOneAudio {
   private context:AudioContext|null=null;
@@ -481,6 +489,11 @@ export class ActOneAudio {
       try{voice.source.stop();}catch{/* ended or never scheduled */}
       this.release(voice);
     }
+  }
+  syllable(speaker:string,letter:string,index:number):void{
+    const c=this.context,v=dialogueCadence(speaker,letter,index);
+    if(!v||!this.armed||!c||!this.mix||c.state!=='running'||this.muted||this.paused||this.volume<=0||this.voices.size>7)return;
+    try{this.sound(0,v.length,v.gain,v.frequency,v.frequency*.87,'triangle',.006)}catch{/* optional audio */}
   }
   resetCombo():void{this.comboTick=-1000;this.comboRun=0}
   /** This accent belongs to combat contacts only, never the next cinematic cue. */
