@@ -20,7 +20,7 @@ export function combatMotionHeight(p:CombatPlayer){return p.dashTicks>0?15:p.cro
 const face=(n:number):Facing=>n<0?-1:1;
 const toward=(n:number,target:number,amount:number)=>n<target?Math.min(n+amount,target):Math.max(n-amount,target);
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(n,b));
-const RUN=2.27,SLIDE=5.85,GRAVITY=.25;
+const RUN=2.27,SPRINT_BOOST=1.32,CHRONO_SPEED_BOOST=1.18,SLIDE=5.85,GRAVITY=.25;
 type Input=Partial<CombatInput>;
 type ActionFrame=(s:CombatState,i:Input,out:CombatEvent[])=>void;
 function hint(s:CombatState,id:'crouch'|'dash',out:CombatEvent[]){
@@ -96,13 +96,16 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
  }
  if(launched||kicked||p.dashTicks)m.rebound=0;
  if(p.takedownTicks)p.vx=0;
- else if(p.dashTicks)p.vx=p.dashFacing*SLIDE;
+ else if(p.dashTicks)p.vx=p.dashFacing*(s.chronoActive?SLIDE*1.08:SLIDE);
  else if(m.momentum&&!p.grounded){
-  if(dir&&dir!==face(m.momentum)){m.momentum=0;p.vx=toward(p.vx,RUN*dir,.68)}
+  if(dir&&dir!==face(m.momentum)){m.momentum=0;p.vx=toward(p.vx,RUN*dir*(s.chronoActive?CHRONO_SPEED_BOOST:1),.68)}
   else{p.vx=m.momentum;m.momentum*=.994}
  }else if(!p.wallKick){
   const flowBoost=(s.chain??0)>=2?1.12:(s.chain??0)===1?1.05:1;
-  p.vx=toward(p.vx,dir*(p.crouched?.84:RUN*flowBoost),m.skid?.82:p.grounded?.68:.34);
+  const sprintBoost=i.sprint&&!p.crouched?SPRINT_BOOST:1;
+  const chronoBoost=s.chronoActive?CHRONO_SPEED_BOOST:1;
+  const accel=m.skid?.82:p.grounded?(s.chronoActive?.86:i.sprint?.78:.68):(s.chronoActive?.44:.34);
+  p.vx=toward(p.vx,dir*(p.crouched?.84*chronoBoost:RUN*flowBoost*sprintBoost*chronoBoost),accel);
  }
  p.attackBoost=0;actionFrame(s,i,out);
  // Presentation listens to the shot edge, not weapon cooldown. A restored
@@ -146,7 +149,7 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
   m.gait=start?0:prior+Math.abs(p.x-priorX);
   p.stride=m.gait%STEP_DISTANCE;
   if(start||Math.floor(prior/STEP_DISTANCE)!==Math.floor(m.gait/STEP_DISTANCE))
-   out.push({type:'step',x:p.x,y:p.y,dx:dir});
+   out.push({type:'step',id:i.sprint?'sprint':undefined,x:p.x,y:p.y,dx:dir});
  }
  const display=p.takedownTicks?'TAKEDOWN':p.attackPhase==='startup'||p.attackPhase==='active'?'ATTACK':p.attackPhase==='recovery'?'RECOVERY':lower;
  // Activity should wake the idle fidget from frame zero, not from a timer that

@@ -84,7 +84,7 @@ test('saturated yet deterministic, bounded effects do not escape the native view
  const a=createActOneAftermath(),b=createActOneAftermath();
  const events=Array.from({length:70},(_,i)=>e(i%3?'hit':'shot',326+i*2,137+i%11,{kind:i%2?'kill':'ko',facing:i%2?-1:1}));
  for(const s of [a,b]){tick(s,{events});simulate(s,129);}
- assert.deepEqual(a,b);assert.ok(a.marks.length<=208&&a.sparks.length<=124&&a.impacts.length<=36&&a.casings.length<=84);
+ assert.deepEqual(a,b);assert.ok(a.marks.length<=208&&a.sparks.length<=240&&a.impacts.length<=56&&a.casings.length<=84);
  for(const pass of ['front','back'] as const){
   const p=new Pen().render(a,pass,25);
   assert.ok(p.every(q=>q.xy.every(Number.isInteger)));

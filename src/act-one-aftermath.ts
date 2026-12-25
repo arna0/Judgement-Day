@@ -52,7 +52,7 @@ export type ActOneAftermathPaint = {
 };
 
 const W=384,H=216, G=.27;
-const LIMITS = { impacts:36, marks:208, casings:84, sparks:124, shocks:16 } as const;
+const LIMITS = { impacts:56, marks:208, casings:84, sparks:240, shocks:16 } as const;
 const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
 const frac=(v:number)=>clamp(v,0,1);
 const help=(n:number,s:number)=>{let x=Math.imul(n+1,0x1e35a7bd)^Math.imul(s+1,0x5f356495);x=Math.imul(x^(x>>>15),0x6c50b47d);return ((x^(x>>>14))>>>0)/4294967296};
@@ -114,52 +114,58 @@ function spawn(s:ActOneAftermath,e:ActOneEffectEvent,reduce:boolean,chip:'quiet'
     case 'stroke':
       for(let i=s.impacts.length-1;i>=0;i--)if(s.impacts[i].kind==='slash'||s.impacts[i].kind==='surge')s.impacts.splice(i,1);
       impact(s,e,chip==='force'?'slash':'surge');return;
-    case 'surface-hit': impact(s,e,'block');if(!reduce)dust(s,e,3,'brass',seed,2.2);return;
-    case 'clash': impact(s,e,'clash');if(!reduce)dust(s,e,12,'brass',seed,5.7);return;
+    case 'surface-hit': impact(s,e,'block');if(!reduce)dust(s,e,5,'brass',seed,2.8);return;
+    case 'clash': impact(s,e,'clash');if(!reduce){dust(s,e,14,'brass',seed,6.2);dust(s,e,8,'ice',seed+3,4.8);}return;
     case 'door-breach': case 'door-impact':
-      impact(s,e,'breach');if(!reduce)dust(s,e,e.type==='door-breach'?11:6,'brass',seed,4.8);return;
+      impact(s,e,'breach');if(!reduce){dust(s,e,e.type==='door-breach'?16:9,'brass',seed,5.4);dust(s,e,6,'steam',seed+5,2.8);}return;
     case 'prop-hit': case 'prop-break':
-      impact(s,e,'block');if(!reduce)dust(s,e,7,e.type==='prop-hit'?'brass':'ice',seed,3.5);return;
+      impact(s,e,'block');if(!reduce)dust(s,e,10,e.type==='prop-hit'?'brass':'ice',seed,4.2);return;
     case 'wall-jump': case 'wall-slide':
-      if(!reduce)dust(s,e,e.type==='wall-jump'?5:2,'brass',seed,2.1);return;
+      if(!reduce){dust(s,e,e.type==='wall-jump'?9:4,'brass',seed,2.8);if(e.type==='wall-jump')dust(s,e,5,'steam',seed+7,2.2);}return;
     case 'tell': case 'drone-tell':
       clearWarning(s,e,e.type);impact(s,e,e.type);return;
     case 'weapon-shot': {
-      impact(s,e,'shot');if(!reduce)dust(s,e,e.weapon==='shotgun'?9:3,'caramel',seed,e.weapon==='shotgun'?5.5:3);
+      impact(s,e,'shot');if(!reduce){dust(s,e,e.weapon==='shotgun'?14:6,'caramel',seed,e.weapon==='shotgun'?6.2:3.8);dust(s,e,3,'steam',seed+11,2.0);}
       put(s,'casings',{x:e.x-d*3,y:e.y+2,vx:-d*(1.18+help(5,seed)*.72),vy:-1.8-help(9,seed)*1.1,
         r:seed%4,rest:false,bounces:0,ring:false,born:s.timeMs});return;
     }
     case 'weapon-stun': case 'domino': case 'body-wall':
-      impact(s,e,'block');if(!reduce)dust(s,e,5,e.type==='body-wall'&&chip==='quiet'?'ice':'brass',seed,3.6);return;
+      impact(s,e,'block');if(!reduce)dust(s,e,9,e.type==='body-wall'&&chip==='quiet'?'ice':'brass',seed,4.2);return;
     case 'shot': case 'drone-shot':
       clearWarning(s,e,e.type==='shot'?'tell':'drone-tell');
-      impact(s,e,e.type);if(!reduce)dust(s,e,e.type==='shot'?5:4,e.type==='shot'?'caramel':'ice',seed,3.2);
+      impact(s,e,e.type);if(!reduce)dust(s,e,e.type==='shot'?8:7,e.type==='shot'?'caramel':'ice',seed,3.8);
       if(e.type==='shot'){
         put(s,'casings',{x:e.x-d*3,y:Math.min(s.floor-1,e.y+2),vx:-d*(1.25+help(5,seed)*.77),vy:-1.8-help(9,seed)*1.1,
           r:seed%4,rest:false,bounces:0,ring:false,born:s.timeMs});
       }
       return;
-    case 'parry': impact(s,e,'parry');if(!reduce)dust(s,e,11,'ice',seed,5.8);return;
+    case 'parry': impact(s,e,'parry');if(!reduce){dust(s,e,16,'ice',seed,6.4);dust(s,e,8,'caramel',seed+13,5.2);}return;
+    case 'absolute-parry': impact(s,e,'parry');if(!reduce){dust(s,e,22,'caramel',seed,7.2);dust(s,e,16,'ice',seed+17,6.6);}return;
     case 'block':
-      if(e.id!=='door'){impact(s,e,'block');if(!reduce)dust(s,e,5,'brass',seed,3.8);}return;
+      if(e.id!=='door'){impact(s,e,'block');if(!reduce)dust(s,e,8,'brass',seed,4.2);}return;
     case 'hit':
-      if(e.kind==='kill'){impact(s,e,'cut');markBlood(s,e,seed);if(!reduce)dust(s,e,10,'rust',seed,4.8);}
-      else if(e.kind==='ko'||e.kind==='wound'){impact(s,e,'emp');if(e.kind==='ko')shock(s,e);if(!reduce)dust(s,e,9,'ice',seed,4.2);}
-      else if(e.kind==='plate'){impact(s,e,'block');if(!reduce)dust(s,e,6,'brass',seed,3.8);}
+      if(e.kind==='kill'){impact(s,e,'cut');markBlood(s,e,seed);if(!reduce){dust(s,e,15,'rust',seed,5.4);dust(s,e,7,'caramel',seed+19,4.6);}}
+      else if(e.kind==='ko'||e.kind==='wound'){impact(s,e,'emp');if(e.kind==='ko')shock(s,e);if(!reduce){dust(s,e,14,'ice',seed,4.8);dust(s,e,5,'steam',seed+23,2.8);}}
+      else if(e.kind==='plate'){impact(s,e,'block');if(!reduce)dust(s,e,9,'brass',seed,4.4);}
       return;
     case 'drone-down':
-      clearWarning(s,e,'drone-tell');impact(s,e,method==='emp'?'emp':'block');if(!reduce)dust(s,e,8,method==='emp'?'ice':'brass',seed,3.3);return;
+      clearWarning(s,e,'drone-tell');impact(s,e,method==='emp'?'emp':'block');if(!reduce)dust(s,e,12,method==='emp'?'ice':'brass',seed,3.9);return;
     case 'drone-crash':
-      if(expel(method)){markBurn(s,e,seed);impact(s,e,'blast');if(!reduce)dust(s,e,27,'caramel',seed,6.7);}
-      else{impact(s,e,'emp');if(!reduce)dust(s,e,6,'ice',seed,2.8);}
+      if(expel(method)){markBurn(s,e,seed);impact(s,e,'blast');if(!reduce){dust(s,e,32,'caramel',seed,7.2);dust(s,e,10,'steam',seed+29,3.5);}}
+      else{impact(s,e,'emp');if(!reduce)dust(s,e,10,'ice',seed,3.4);}
       return;
-    case 'panel': impact(s,e,'panel');if(!reduce)dust(s,e,5,'ice',seed,2.0);return;
+    case 'panel': impact(s,e,'panel');if(!reduce)dust(s,e,8,'ice',seed,2.6);return;
     case 'jump':
-      if(e.id==='rebound'&&!reduce)dust(s,e,7,chip==='quiet'?'ice':'brass',seed,3.6);return;
+      if(!reduce)dust(s,{...e,y:e.y-1},e.id==='rebound'?10:5,e.id==='rebound'?(chip==='quiet'?'ice':'brass'):'steam',seed,e.id==='rebound'?4.2:2.6);return;
+    case 'step':
+      if(!reduce&&(e.id==='skid'||e.id==='sprint'))dust(s,{...e,y:e.y-1},e.id==='skid'?8:4,'steam',seed,e.id==='skid'?3.8:2.5);return;
     case 'dash': case 'brake': case 'land':
-      if(!reduce)dust(s,{...e,y:e.y-1},e.type==='land'?9:6,s.room===-1?'ice':'steam',seed,e.type==='land'?4.2:3.3);return;
+      if(!reduce){
+        dust(s,{...e,y:e.y-1},e.type==='land'?12:9,s.room===-1?'ice':'steam',seed,e.type==='land'?4.6:3.8);
+        if(e.type==='dash')dust(s,{...e,y:e.y-3},5,chip==='force'?'caramel':'ice',seed+31,3.2);
+      }return;
     case 'steam':
-      if(!reduce)dust(s,e,9,'steam',seed,2.3);return;
+      if(!reduce)dust(s,e,12,'steam',seed,2.6);return;
   }
 }
 const lengths:Record<ImpactKind,number>={cut:145,slash:174,surge:168,clash:218,breach:146,tell:355,'drone-tell':408,shot:133,'drone-shot':132,parry:222,emp:165,blast:1480,panel:590,block:116};

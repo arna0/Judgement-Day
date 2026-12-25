@@ -18,7 +18,7 @@ export const COMBAT_TUNING = Object.freeze({
 });
 export type CombatChip = 'quiet' | 'force';
 export type Facing = -1 | 1;
-export type CombatInput = {left:boolean;right:boolean;jump:boolean;crouch:boolean;dash:boolean;attack:boolean;chrono:boolean;interact:boolean;throw?:boolean;aimX?:number;aimY?:number};
+export type CombatInput = {left:boolean;right:boolean;jump:boolean;crouch:boolean;dash:boolean;attack:boolean;chrono:boolean;interact:boolean;sprint?:boolean;throw?:boolean;aimX?:number;aimY?:number};
 export type HintID='crouch'|'attack'|'dash'|'chrono'|'parry'|'throw';
 export type CombatStatus='playing'|'slip'|'exit'|'complete';
 export type GuardKind='guard'|'marksman'|'warden';
@@ -55,7 +55,7 @@ export const COMBAT_ROOMS:readonly CombatRoom[]=[
    guard('watch-03','marksman',492,184,-1,458,540,100),
    guard('watch-04','guard',585,184,-1,550,628,85),
   ],
-  hints:[{id:'dash',x:209,y:153,text:'[Q] Подкат'},{id:'chrono',x:285,y:91,text:'[Shift / ПКМ] Хроно'},{id:'parry',x:397,y:92,text:'[ЛКМ / J] Отразить'}]},
+  hints:[{id:'dash',x:209,y:153,text:'[Q] Подкат'},{id:'chrono',x:285,y:91,text:'[Space / ПКМ] Хроно'},{id:'parry',x:397,y:92,text:'[ЛКМ / J] Отразить'}]},
  {id:'switchboard',name:'Щитовая',width:860,floor,exitX:837,walls:[{x:484,y:119,w:7,h:29},{x:657,y:134,w:7,h:15}],
   platforms:[{x:64,y:151,w:91},{x:154,y:118,w:126},{x:312,y:118,w:144},{x:480,y:118,w:155},{x:658,y:133,w:108},{x:785,y:154,w:43}],
   cover:[cover(107,45),cover(290,45),cover(442,59),cover(672,40)],camera:null,

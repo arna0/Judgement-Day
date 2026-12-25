@@ -28,11 +28,11 @@ type Chip='quiet'|'force';
 type Chapter='prologue'|'intro'|'interrupt'|'implant'|'street'|'talk'|'door'|'heat'|'memory'|'rewind'|'replay'|'escape'|'review'|'protocol';
 type Choice={id:string;label:string;tone?:string;pick:()=>void};
 type Line=story.A1Line;
-type Job='left'|'right'|'jump'|'crouch'|'dash'|'attack'|'chrono'|'interact'|'throw';
+type Job='left'|'right'|'jump'|'crouch'|'dash'|'attack'|'chrono'|'interact'|'throw'|'sprint';
 const W=384,H=216,dt=1000/60;
 const clamp=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
 const safe=(v:unknown,f:number)=>Number.isFinite(v)?Number(v):f;
-const keymap:Record<string,Job>={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',Space:'jump',KeyS:'crouch',ArrowDown:'crouch',ShiftLeft:'chrono',ShiftRight:'chrono',KeyQ:'dash',KeyF:'throw',KeyJ:'attack',KeyK:'chrono',KeyE:'interact'};
+const keymap:Record<string,Job>={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',KeyS:'crouch',ArrowDown:'crouch',ShiftLeft:'sprint',ShiftRight:'sprint',Space:'chrono',KeyQ:'dash',KeyF:'throw',KeyJ:'attack',KeyK:'chrono',KeyE:'interact'};
 const names={prologue:'Пролог',intro:'Допрос',interrupt:'Допрос',implant:'Медкарта',street:'У киоска',talk:'Воспоминание',door:'Служебный вход',heat:'Тепло',memory:'Личная память',rewind:'Перемотка',replay:'Повтор 1×',escape:'Переулок',review:'Сверка',protocol:'Протокол'};
 const reduceQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const chapterClue=story.storyMarkers.log.title;
@@ -47,7 +47,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  <div class="a1-overlay">
   <header class="a1-top" id="a1-top"><div class="a1-tape"><b id="a1-rec">◉ REC</b> TAPE 01 <time id="a1-time">00:00</time></div><button type="button" id="a1-dossier" aria-expanded="false">TAB · ДЕЛО</button></header>
   <p id="a1-room" class="a1-room"></p><p id="a1-goal" class="a1-goal" role="status"></p>
-  <div id="a1-charge" class="a1-charge" hidden><span id="a1-charge-name">[Shift] ХРОНО</span><progress max="100" value="100" aria-label="Заряд Хроно"></progress></div>
+  <div id="a1-charge" class="a1-charge" hidden><span id="a1-charge-name">[Space] ХРОНО</span><progress max="100" value="100" aria-label="Заряд Хроно"></progress></div>
   <p id="a1-chain" class="a1-chain" hidden></p>
   <p id="a1-parry" class="a1-parry" hidden></p>
   <p id="a1-threats" class="a1-threats" hidden></p>
@@ -67,7 +67,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   </section>
   <div class="a1-touch" id="a1-touch" hidden>
    <div><button data-job="left" aria-label="Влево">◀</button><button data-job="right" aria-label="Вправо">▶</button><button data-job="crouch" aria-label="Присесть">▼</button></div>
-   <div><button data-job="jump" aria-label="Прыжок">↑</button><button data-job="dash" aria-label="Подкат (Q)" title="Подкат · Q">⇥<small>Q</small></button><button data-job="attack" aria-label="Действие имплантом">J</button><button data-job="throw" aria-label="Бросить предмет (F)" title="Бросить · F">↗<small>F</small></button><button data-job="chrono" aria-label="Хроно: удерживать (Shift)" title="Хроно · удерживай Shift или ПКМ">◷<small>Shift</small></button><button data-job="interact" aria-label="Взаимодействие">E</button></div>
+   <div><button data-job="jump" aria-label="Прыжок">↑</button><button data-job="dash" aria-label="Подкат (Q)" title="Подкат · Q">⇥<small>Q</small></button><button data-job="attack" aria-label="Действие имплантом">J</button><button data-job="throw" aria-label="Бросить предмет (F)" title="Бросить · F">↗<small>F</small></button><button data-job="chrono" aria-label="Хроно: удерживать (Space)" title="Хроно · удерживай Space или ПКМ">◷<small>Space</small></button><button data-job="interact" aria-label="Взаимодействие">E</button></div>
   </div>
  </div>
  <section id="a1-paper" class="a1-paper" hidden role="dialog" aria-modal="true" aria-labelledby="a1-paper-title">
@@ -384,7 +384,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
      const guide=document.createElement('details');
      const title=document.createElement('summary');title.textContent='Памятка: узел «Тепло»';guide.append(title);
      ptext(guide,'ЛКМ — выпад к курсору (с оружием — выстрел). J — по направлению WASD или стрелок. Попал или отбил импульс — цепь +28% Хроно и сброс подката.');
-     ptext(guide,'Shift / ПКМ — удерживай для Хроно ×¼. Q — подкат. R — мгновенный рестарт комнаты. V после зачистки — повтор 1×.');
+     ptext(guide,'Shift — бег (спринт). Space / ПКМ — Хроно ×¼ + ускорение Марата. W / ↑ — прыжок. Q — подкат. R — мгновенный рестарт. V — повтор 1×.');
      ptext(guide,'Пустой ствол на ЛКМ/J автоматически летит во врага. Огнестрел всегда летален; оружие и предметы переносятся между комнатами.');
      ptext(guide,'E — открыть дверь, проверить терминал, поднять предмет, добить или выйти. F — бросить. Дверь выбивается ударом/подкатом.');
      p.append(guide);
@@ -536,8 +536,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(queued.has('dash')&&!streetDashLock&&ground){streetDash=9;streetDashLock=29;waterAt=tick;sound.play('dash')}
   if(streetDashLock>0)streetDashLock--;
   if(dir){facing=dir>0?1:-1;moveTicks++}else moveTicks=0;
-  const priorX=x,sliding=streetDash>0;
-  x=clamp(x+(sliding?facing*4.2:dir*(i.crouch?.8:moveTicks<=4?1.36:2.12)),13,ACT1_STREET.width-13);
+  const priorX=x,sliding=streetDash>0,sprinting=!!i.sprint&&!i.crouch&&dir!==0;
+  x=clamp(x+(sliding?facing*4.2:dir*(i.crouch?.8:sprinting?3.05:moveTicks<=4?1.36:2.12)),13,ACT1_STREET.width-13);
   if(x===priorX)moveTicks=0;
   if(streetDash>0)streetDash--;
   coyote=ground?5:Math.max(0,coyote-1);
@@ -671,9 +671,10 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    if(escapeDash>0)escapeDash--;
    if(dir!==0||escapeDash>0){
     if(dir!==0)escapeHeroFacing=dir>0?1:-1;
-    escapeHeroX=clamp(escapeHeroX+(escapeDash>0?escapeHeroFacing*3.6:dir*2.05),ACT1_STREET.door-(ACT1_STREET.width-W)-4,W-16);
+    const escSpeed=i.sprint?2.85:2.05;
+    escapeHeroX=clamp(escapeHeroX+(escapeDash>0?escapeHeroFacing*3.6:dir*escSpeed),ACT1_STREET.door-(ACT1_STREET.width-W)-4,W-16);
     escapeHeroMotion++;
-    if(escapeHeroMotion%16===1)sound.play('foot-asphalt');
+    if(escapeHeroMotion%(i.sprint?12:16)===1)sound.play('foot-asphalt');
    }else if(age>18&&age<110&&escapeHeroX<ACT1_STREET.door-(ACT1_STREET.width-W)+38){
     escapeHeroFacing=1;escapeHeroX+=.42;escapeHeroMotion++;
    }else escapeHeroMotion=0;
@@ -826,8 +827,39 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
-   // Crisp pixel-art parry slow-mo shockwave & 20s Absolute Parry golden-cyan auto-deflect field.
+   // Rich kinetic & ambient particles: industrial boiler embers/dust, sprint streaks, Chrono speedlines, parry & Absolute Parry aura.
    const px=Math.round(p.x-camera),py=Math.round(p.y-17);
+   if(!reduced){
+    // Ambient drifting dust motes & warm furnace embers throughout Heat rooms.
+    c.save();
+    const isBoiler=sim.room===3||sim.room===5;
+    for(let k=0;k<18;k++){
+     const seed=(k*73+sim.room*31)&255;
+     const drift=sim.worldTime*(isBoiler?.22:.11)+seed*7;
+     const mx=((seed*19+Math.round(drift*(k%2?.5:-.35))-camera)%W+W)%W;
+     const my=isBoiler?((H-28-(Math.round(drift*.65+seed)%148))%H+H)%H:28+((seed*11+Math.round(Math.sin(drift*.03+k)*8))%145);
+     c.globalAlpha=isBoiler?(k%3===0?.55:.30):(k%3===0?.28:.16);
+     drawRect(c,isBoiler?(k%4===0?'#ffb870':'#cf6f54'):(k%4===0?'#7ec8d4':'#688096'),mx,my,k%5===0?2:1,1);
+    }
+    // Chrono velocity speedlines & cyan-violet electric sparks trailing off accelerated MC!
+    if(sim.chronoActive){
+     for(let k=0;k<10;k++){
+      const phase=(tick*3+k*11)%28;
+      const sx=px-p.facing*(6+phase)+((k*7)%5-2),sy=py-11+(k*5)%24;
+      c.globalAlpha=.68*(1-phase/28);
+      drawRect(c,k%3===0?'#e2ffff':k%2?'#5ceeff':'#b68cff',sx,sy,k%2?5:3,1);
+     }
+    }
+    // Sprint speed streaks & boot dust kicks while holding Shift!
+    if(Math.abs(p.vx)>2.55&&p.grounded&&!p.dashTicks){
+     for(let k=0;k<5;k++){
+      const ph=(tick*2+k*7)%14;
+      c.globalAlpha=.46*(1-ph/14);
+      drawRect(c,k%2?'#b9cdd4':'#e6cfad',px-p.facing*(8+ph),p.y-3-(k%3)*4,4,1);
+     }
+    }
+    c.restore();
+   }
    if((sim.parrySlowTicks??0)>0&&!reduced){
     const pr=1-clamp((sim.parrySlowTicks??0)/DEEP.parrySlowFrames,0,1);
     const rad=Math.round(11+pr*26);
@@ -907,8 +939,39 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
-   // Crisp pixel-art parry slow-mo shockwave & 20s Absolute Parry golden-cyan auto-deflect field.
+   // Rich kinetic & ambient particles: industrial boiler embers/dust, sprint streaks, Chrono speedlines, parry & Absolute Parry aura.
    const px=Math.round(p.x-camera),py=Math.round(p.y-17);
+   if(!reduced){
+    // Ambient drifting dust motes & warm furnace embers throughout Heat rooms.
+    c.save();
+    const isBoiler=sim.room===3||sim.room===5;
+    for(let k=0;k<18;k++){
+     const seed=(k*73+sim.room*31)&255;
+     const drift=sim.worldTime*(isBoiler?.22:.11)+seed*7;
+     const mx=((seed*19+Math.round(drift*(k%2?.5:-.35))-camera)%W+W)%W;
+     const my=isBoiler?((H-28-(Math.round(drift*.65+seed)%148))%H+H)%H:28+((seed*11+Math.round(Math.sin(drift*.03+k)*8))%145);
+     c.globalAlpha=isBoiler?(k%3===0?.55:.30):(k%3===0?.28:.16);
+     drawRect(c,isBoiler?(k%4===0?'#ffb870':'#cf6f54'):(k%4===0?'#7ec8d4':'#688096'),mx,my,k%5===0?2:1,1);
+    }
+    // Chrono velocity speedlines & cyan-violet electric sparks trailing off accelerated MC!
+    if(sim.chronoActive){
+     for(let k=0;k<10;k++){
+      const phase=(tick*3+k*11)%28;
+      const sx=px-p.facing*(6+phase)+((k*7)%5-2),sy=py-11+(k*5)%24;
+      c.globalAlpha=.68*(1-phase/28);
+      drawRect(c,k%3===0?'#e2ffff':k%2?'#5ceeff':'#b68cff',sx,sy,k%2?5:3,1);
+     }
+    }
+    // Sprint speed streaks & boot dust kicks while holding Shift!
+    if(Math.abs(p.vx)>2.55&&p.grounded&&!p.dashTicks){
+     for(let k=0;k<5;k++){
+      const ph=(tick*2+k*7)%14;
+      c.globalAlpha=.46*(1-ph/14);
+      drawRect(c,k%2?'#b9cdd4':'#e6cfad',px-p.facing*(8+ph),p.y-3-(k%3)*4,4,1);
+     }
+    }
+    c.restore();
+   }
    if((sim.parrySlowTicks??0)>0&&!reduced){
     const pr=1-clamp((sim.parrySlowTicks??0)/DEEP.parrySlowFrames,0,1);
     const rad=Math.round(11+pr*26);
@@ -1050,7 +1113,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const level=combat?.charge??0;if(chargeBar.value!==level)chargeBar.value=level;
   const active=heat&&!!combat?.chronoActive;
   el('charge').classList.toggle('is-active',active);el('charge').classList.toggle('pulse',active&&!reduced);
-  setText(el('charge-name'),active?'ХРОНО ×¼':'[Shift] ХРОНО');
+  setText(el('charge-name'),active?'ХРОНО ×¼ +':'[Space] ХРОНО');
   const chain=heat?(combat?.chain??0):0;
   setHidden(el('chain'),!heat||chain<2);
   if(chain>=2)setText(el('chain'),`×${chain} ЦЕПЬ`);

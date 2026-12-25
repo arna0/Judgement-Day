@@ -18,9 +18,9 @@ test('buffered jump, five-tick coyote, quiet cover movement, one-way drop',()=>{
  ticks(s,2);assert.ok(p.vy<0);const plank=COMBAT_ROOMS[0].platforms[0];p.x=plank.x+8;p.y=plank.y;p.vy=0;p.grounded=true;
  stepCombat(s,{});stepCombat(s,{crouch:true,jump:true});assert.ok(p.y>plank.y);ticks(s,50);assert.equal(p.y,184);
 });
-test('slide with held-input lock and 25% world clock but normal player',()=>{
+test('slide with held-input lock, 25% world clock, and quicker Chrono player',()=>{
  const a=createCombat('quiet'),b=createCombat('quiet');const e=ticks(a,20,{right:true,dash:true,chrono:true});ticks(b,20,{right:true,dash:true});
- assert.equal(e.filter(v=>v.type==='dash').length,1);assert.ok(Math.abs(a.worldTime/b.worldTime-.25)<1e-8);assert.equal(a.player.x,b.player.x);assert.ok(a.charge<100);
+ assert.equal(e.filter(v=>v.type==='dash').length,1);assert.ok(Math.abs(a.worldTime/b.worldTime-.25)<1e-8);assert.ok(a.player.x>b.player.x,'Chrono should make MC quicker');assert.ok(a.charge<100);
  ticks(a,700);assert.equal(a.charge,100);
 });
 test('first guard accepts quiet back strike or force stroke; only cleared rooms survive a slip',()=>{

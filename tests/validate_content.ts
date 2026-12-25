@@ -93,7 +93,7 @@ test('receipt, time of access and personal memory cannot masquerade as the forme
   assert.deepEqual(roomHints.map(r=>r.title),['Шлюз','Коридор наблюдения','Сервисная галерея','Щитовая','Распределитель','Котельная']);
   const hints=roomHints.flatMap(r=>r.hints);assert.equal(new Set(hints.map(h=>h.id)).size,hints.length);
   assert.equal(hints.find(h=>h.id==='dash')?.key,'Q');assert.equal(hints.find(h=>h.id==='throw')?.key,'F');
-  assert.match(hints.find(h=>h.id==='chrono')!.key,/SHIFT/u);
+  assert.match(hints.find(h=>h.id==='chrono')!.key,/SPACE/u);
 });
 
 test('six rewind interventions are distinct; the seam and malformed indices remain safe',()=>{

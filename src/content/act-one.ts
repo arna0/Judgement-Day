@@ -103,12 +103,12 @@ export const roomHints=[
     {id:'throw',key:'F',label:'Бросок предмета',text:'[F] Бросить'}]},
   {id:'watch',title:'Коридор наблюдения',hints:[
     {id:'dash',key:'Q',label:'Подкат',text:'[Q] Подкат'},
-    {id:'chrono',key:'ПКМ / SHIFT',label:'Хроно-синапс',text:'[ПКМ/SHIFT] Хроно'}]},
+    {id:'chrono',key:'ПКМ / SPACE',label:'Хроно-синапс',text:'[ПКМ/SPACE] Хроно'}]},
   {id:'gallery',title:'Сервисная галерея',hints:[
     {id:'gallery-file',key:'E',label:'Проверить маршрут ящика',text:'[E] Архив К-04'},
     {id:'gallery-route',key:'E',label:'Подтвердить один путь',text:'Верх: выключить камеры и дроны. Низ: ручной допуск.'}]},
   {id:'switchboard',title:'Щитовая',hints:[
-    {id:'drop',key:'S + SPACE',label:'Спуск с мостика',text:'[S+SPACE] Вниз'},
+    {id:'drop',key:'S + W',label:'Спуск с мостика',text:'[S+W] Вниз'},
     {id:'evidence',key:'E',label:'Квитанция приёмки',text:storyMarkers.log.label}]},
   {id:'distribution',title:'Распределитель',hints:[
     {id:'distribution-line',key:'E',label:'Проверить отправление К-04',text:'[E] Ремонтная линия'},
@@ -117,7 +117,7 @@ export const roomHints=[
     {id:'core',key:'ЛКМ / J',label:'Обойти щит',text:'Не в лоб'},
     {id:'memory',key:'E',label:'Личная вещь',text:storyMarkers.charm.label}]},
 ] as const;
-export const streetHints=[{id:'move',key:'A / D',text:'[A/D] Проход'},{id:'jump',key:'W / SPACE',text:'[W/SPACE] Перешагнуть'},{id:'inspect',key:'E',text:'[E] Осмотреть'}] as const;
+export const streetHints=[{id:'move',key:'A / D',text:'[A/D] Проход'},{id:'sprint',key:'SHIFT',text:'[SHIFT] Бег'},{id:'jump',key:'W / ↑',text:'[W/↑] Перешагнуть'},{id:'inspect',key:'E',text:'[E] Осмотреть'}] as const;
 export function retryLines(index:number){return lines('rewind/'+(Math.max(0,Math.trunc(Number.isFinite(index)?index:0))%6))}
 
 export type A1Stats=Readonly<{kills:number;stuns:number;retries:number;hasLog:boolean;hasCharm:boolean;honesty:number}>;
