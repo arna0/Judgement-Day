@@ -6,7 +6,7 @@ export const ACT_ONE_FX_MS = {
 export const ACT_ONE_FOLEY = [
   'foot-asphalt','foot-heat','land-heat','splash','steam','table-slam','cup-ring','paper','pen-click',
   'glasses','lamp','ptsd-flash','shot-tell','shot','laser','drone-shot','emp','drone-fall','drone-floor',
-  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape','shotgun','smg','pistol','empty-click',
+  'drone-crash','panel','case-ring','guard-block','door-tear','door-thud','latch','prop-lift','prop-spin','prop-clang','prop-break','clash','boot-scrape','shotgun','smg','pistol','empty-click','tape-splice','interrupt-cut',
 ] as const;
 export type ActOneSceneCue = keyof typeof ACT_ONE_FX_MS;
 export type ActOneFoleyCue = typeof ACT_ONE_FOLEY[number];
@@ -274,13 +274,15 @@ const SYNTH_BASS=[73.42,73.42,87.31,73.42,98.0,87.31,110.0,98.0,73.42,73.42,58.2
 const SYNTH_LEAD=[293.66,0,349.23,0,329.63,0,261.63,293.66,293.66,0,440.0,0,392.0,349.23,329.63,0] as const;
 const SYNTH_STEP_MS=60_000/128/4;
 const audioFinite=(v:number)=>Number.isFinite(v)?clamp01(v):0;
-/** Restrained text cadence: distinct textures rather than synthetic spoken dialogue.
+/** Restrained text cadence: distinct per-speaker voice envelopes (*Undertale*-style timbre).
  * Punctuation (and therefore authored silent pauses) never makes a sound. */
 export function dialogueCadence(speaker:string,letter:string,index:number){
  if(!/[а-яёa-z]/iu.test(letter))return null;
  const base=speaker==='Марат'?107:speaker==='Воронова'?167:speaker==='Ада'?193:speaker==='Терминал'?374:speaker==='Дочь'?252:142;
+ const wave:OscillatorType=speaker==='Марат'?'sawtooth':speaker==='Ада'||speaker==='Дочь'?'sine':speaker==='Терминал'?'square':'triangle';
+ const glide=speaker==='Марат'?.82:speaker==='Ада'?1.05:speaker==='Терминал'?1.0:speaker==='Воронова'?.93:.90;
  const variation=1+((index%7)-3)*.018;
- return {frequency:base*variation,gain:speaker==='Терминал'?.029:.038,length:speaker==='Терминал'?.027:.046};
+ return {frequency:base*variation,gain:speaker==='Терминал'?.029:speaker==='Марат'?.032:.038,length:speaker==='Терминал'?.027:speaker==='Воронова'?.039:.046,wave,glide};
 }
 /** Entirely local synthesized cassette foley. No fetch, no ambient autoplay and no effect on gameplay. */
 export class ActOneAudio {
@@ -493,7 +495,7 @@ export class ActOneAudio {
   syllable(speaker:string,letter:string,index:number):void{
     const c=this.context,v=dialogueCadence(speaker,letter,index);
     if(!v||!this.armed||!c||!this.mix||c.state!=='running'||this.muted||this.paused||this.volume<=0||this.voices.size>7)return;
-    try{this.sound(0,v.length,v.gain,v.frequency,v.frequency*.87,'triangle',.006)}catch{/* optional audio */}
+    try{this.sound(0,v.length,v.gain,v.frequency,v.frequency*v.glide,v.wave,.005)}catch{/* optional audio */}
   }
   resetCombo():void{this.comboTick=-1000;this.comboRun=0}
   /** This accent belongs to combat contacts only, never the next cinematic cue. */
@@ -575,6 +577,8 @@ export class ActOneAudio {
         case 'panel':this.sound(0,.13,.082,424,308,'sine',.019);this.sound(.12,.30,.086,258,119,'triangle',.035);break;
         case 'case-ring':this.sound(0,.09,.049,1310,1270,'sine',.004);this.sound(.047,.064,.036,1479,1041,'triangle',.007);break;
         case 'guard-block':this.sound(0,.18,.095,730,314,'triangle',.007);this.sound(0,.065,.091,1940,608,'noise',.006);break;
+        case 'tape-splice':this.sound(0,.032,.075,2600,820,'noise',.002);this.sound(.008,.045,.048,290,145,'triangle',.004);break;
+        case 'interrupt-cut':this.sound(0,.095,.19,1920,240,'noise',.003);this.sound(.01,.14,.16,320,86,'sawtooth',.005);break;
       }
     }catch{/* Audio output is optional, even if a driver or the browser stops providing it. */}
   }

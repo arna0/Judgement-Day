@@ -108,3 +108,17 @@
 .a1-threats.is-clear{border-color:#68dcb8;color:#b7f5e1}
 .a1-glyph-label{position:absolute;transform:translate(-50%,-100%);margin:0;padding:.14em .42em;background:#0a111ee0;border-bottom:1px solid #d4b07d;color:#ffe4b8;font-size:.7em;white-space:nowrap;text-shadow:1px 1px #060910}
 .a1-paper.is-implant{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:min(76%,38em);max-height:82%}
+
+/* Speaker identity bars, kinetic text cues, forensic evidence focus & spliced VHS inserts. */
+.a1-dialog[data-speaker=marat]{border-left-color:#d88b67}
+.a1-dialog[data-speaker=doctor]{border-left-color:#72afc0}.a1-dialog[data-speaker=doctor] #a1-speaker{color:#9fd8e3}
+.a1-dialog[data-speaker=ada]{border-left-color:#d27ca6}.a1-dialog[data-speaker=ada] #a1-speaker{color:#f0a8ca}
+.a1-dialog[data-speaker=terminal]{border-left-color:#78d2b6}.a1-dialog[data-speaker=terminal] #a1-speaker{color:#98ecd0}
+#a1-line.a1-slow{letter-spacing:.04em;color:#cfdce8}
+#a1-line.a1-tremor{animation:a1-tremor .14s steps(2,end) infinite;color:#ffe2dc}
+@keyframes a1-tremor{0%{transform:translate(0,0)}50%{transform:translate(1px,-1px)}100%{transform:translate(-1px,0)}}
+@media(prefers-reduced-motion:reduce){#a1-line.a1-tremor{animation:none}}
+.a1-evidence-tip{position:absolute;top:11%;left:4%;max-width:56%;padding:.28em .56em;background:#0b111ee8;border-left:2px solid #e7bd7c;color:#f5deb4;font-size:.74em;pointer-events:auto;cursor:pointer}
+.a1-evidence-tip.is-focused{background:#181623f2;border-left-color:#ffd791;color:#fff2d6}
+.a1-vhs-tag{position:absolute;top:11%;left:4%;padding:.24em .54em;background:#09141ee8;border-left:2px solid #6fe3ea;color:#b8f4f8;font-size:.75em;letter-spacing:.08em}
+.a1-escape-cue{position:absolute;right:4%;bottom:8%;padding:.28em .58em;background:#160f16e0;border-right:2px solid #ef9e68;color:#ffd8b0;font-size:.78em;letter-spacing:.05em}

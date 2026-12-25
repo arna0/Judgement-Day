@@ -3,6 +3,11 @@ import type { CutDirection, CutFlash, CutShot } from './types/contracts.ts';
 import type { CutEvidence } from './content/act-one-direction.ts';
 import { type Pen, type Point, clamp, mod, rnd, rect as r, line, poly, oval, glow, dap, bolt, label, frame, staticStrip } from './act-one-ink.ts';
 import { paintActOneInterviewWide } from './act-one-interview-wide.ts';
+import {
+ paintOtsDoctor, paintOtsMarat, paintDeskConfrontation, paintWindowReflection, paintMoodGrade, paintCutSplice,
+ type SessionStage, type MoodGrade, type MaratPosture, type DoctorPosture, type DeskEvidenceState
+} from './act-one-cinematic-shots.ts';
+export type { SessionStage, MoodGrade, MaratPosture, DoctorPosture, DeskEvidenceState };
 
 export const ACT_ONE_CUT_WIDTH=320,ACT_ONE_CUT_HEIGHT=180;
 const W=ACT_ONE_CUT_WIDTH,H=ACT_ONE_CUT_HEIGHT;
@@ -13,7 +18,14 @@ const ease=(v:number)=>{const t=clamp01(v);return t*t*(3-2*t)};
 const out=(v:number)=>1-(1-clamp01(v))**3;
 const pulse=(t:number,start:number,peak:number,end:number)=>t<=peak?ease((t-start)/(peak-start)):1-ease((t-peak)/(end-peak));
 const snap=(n:number)=>Math.round(n);
-export type ActOneCutOptions={direction:CutDirection;elapsedMs:number;clockMs:number;tapeClockMs?:number;speaker?:'marat'|'doctor'|'other'|'none';typing?:boolean;letterTick?:number;recording?:boolean;doctorGlassesOff?:boolean;rewinding?:boolean;reduced?:boolean;targetWidth?:number;targetHeight?:number;previousLetterbox?:boolean;evidence?:CutEvidence};
+export type ActOneCutOptions={direction:CutDirection;elapsedMs:number;clockMs:number;tapeClockMs?:number;speaker?:'marat'|'doctor'|'other'|'none';typing?:boolean;letterTick?:number;recording?:boolean;doctorGlassesOff?:boolean;rewinding?:boolean;reduced?:boolean;targetWidth?:number;targetHeight?:number;previousLetterbox?:boolean;evidence?:CutEvidence;sessionStage?:SessionStage;moodGrade?:MoodGrade;maratPosture?:MaratPosture;doctorPosture?:DoctorPosture;deskEvidence?:DeskEvidenceState;evidenceFocused?:boolean;shotChanged?:boolean;cutSeed?:number};
+export type EvidenceHotspot=Readonly<{x:number;y:number;w:number;h:number;tag:string;note:string}>;
+export function actOneEvidenceHotspot(evidence:CutEvidence='signature'):EvidenceHotspot{
+ if(evidence==='receipt'||evidence==='thermal')return {x:138,y:90,w:66,h:24,tag:'23:00 / №88',note:'Закрыто до 23:00 — без подписи сменщика.'};
+ if(evidence==='medical')return {x:224,y:68,w:42,h:34,tag:'КОНТУР 09',note:'Модуль снят с учёта, печать 4-й роты.'};
+ if(evidence==='charm')return {x:184,y:76,w:46,h:36,tag:'КРАСНЫЙ ПЛАСТИК',note:'Оплавленный брелок без имени. Личная вещь.'};
+ return {x:136,y:78,w:92,h:20,tag:'СТАТЬЯ [ЗАЧЁРКНУТО]',note:'Поле обвинения вымарано чёрным маркером.'};
+}
 export type ActOneCutSound='table-slam'|'cup-ring'|'paper'|'pen-click'|'glasses'|'ptsd-flash'|'stop'|'latch';
 export type ActOneCutAudioCue=Readonly<{cue:ActOneCutSound;atMs:number}>;
 const FLASH_AT=620,FLASH_MS=240;
@@ -34,7 +46,7 @@ function microBars(c:Pen,y:number,shade:string){for(let x=0;x<W;x+=47){r(c,shade
 function paper(c:Pen,x:number,y:number,w:number,h:number,slant:number,tilt:number=0){
  prism(c,'#252230',x+3,y+5,w,h,slant,tilt);prism(c,'#ada08a',x,y,w,h,slant,tilt);prism(c,'#d9c4a3',x+1,y+1,w-2,h-3,slant,tilt);line(c,'#ead3ad',x+1,y+1,x+w-2,y+tilt+1);
 }
-function mug(c:Pen,x:number,y:number,k:number,t:number){
+function mug(c:Pen,x:number,y:number,k:number,t:number,steaming=true){
  // Ceramic enamel, chipped rim and a separate shadow. k is the height of the jump in local pixels.
  oval(c,'#392938',x+3,y+11,21,5);y-=k;const rx=19;
  seam(c,'#302632',[x+11,y-19],[x+23,y-18],[x+28,y-13],[x+28,y-2],[x+22,y+4],[x+13,y+4]);
@@ -43,8 +55,8 @@ function mug(c:Pen,x:number,y:number,k:number,t:number){
  poly(c,'#8d6a65',[[x-rx+2,y-20],[x+16,y-20],[x+13,y+4],[x+9,y+7],[x-10,y+7],[x-14,y+3]]);
  poly(c,'#b38a73',[[x-rx+4,y-20],[x+1,y-21],[x+2,y+5],[x-8,y+6],[x-13,y+2]]);
  seam(c,'#d7a784',[x-rx+5,y-16],[x-rx+6,y-8],[x-rx+8,y-1]);
- oval(c,'#59404a',x,y-21,19,6);oval(c,'#d8b18f',x,y-22,17,5);oval(c,'#3b2d37',x,y-22,14,3);r(c,'#a17868',x-8,y-22,11,1);r(c,'#65535b',x+9,y+3,3,2);
- for(let j=0;j<10;j++){const v=mod(t*.014+j*7,34),s=Math.sin(v*.3+t/1720)*3;const xx=snap(x-2+s-v*.16),yy=snap(y-27-v);tone(c,j%2?'#c9a583':'#a7857d',.22*(1-v/44),()=>r(c,j%2?'#c9a583':'#a7857d',xx,yy,v>14?5:3,1));}
+ oval(c,'#59404a',x,y-21,19,6);oval(c,'#d8b18f',x,y-22,17,5);oval(c,steaming?'#3b2d37':'#2a222c',x,y-22,14,3);r(c,'#a17868',x-8,y-22,11,1);r(c,'#65535b',x+9,y+3,3,2);
+ if(steaming)for(let j=0;j<10;j++){const v=mod(t*.014+j*7,34),s=Math.sin(v*.3+t/1720)*3;const xx=snap(x-2+s-v*.16),yy=snap(y-27-v);tone(c,j%2?'#c9a583':'#a7857d',.22*(1-v/44),()=>r(c,j%2?'#c9a583':'#a7857d',xx,yy,v>14?5:3,1));}
 }
 function glasses(c:Pen,x:number,y:number,mode:number,width=33){const l=Math.round(width*.43),g=width-l-4,shade=mode<.5?'#7e98a5':'#a3978f';for(const [xx,w] of [[x,l],[x+l+5,g]]){poly(c,'#282536',[[xx,y],[xx+w,y-1],[xx+w-1,y+7],[xx+2,y+9]]);poly(c,'#5c657a',[[xx+2,y+2],[xx+w-2,y+1],[xx+w-3,y+6],[xx+4,y+7]]);line(c,shade,xx,y+1,xx+w,y);line(c,shade,xx+w,y,xx+w-1,y+6);}line(c,'#a4938a',x+l,y+2,x+l+5,y+1);seam(c,shade,[x+width,y],[x+width+6,y-2],[x+width+9,y+2]);}
 // A tapered link shares the same elbow and wrist as its neighbour; the extra overlap
@@ -191,7 +203,9 @@ function handsShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
  const strike=active==='slam_table'?(dt<300?pulse(dt,40,235,310)*28:pulse(dt,300,325,420)*7):0;
  const jitter=p.reduced?0:Math.sin(t/59)>.64?1:0;
  // The hot mug, filing sheet and right side hand all have distinct silhouettes and one source of warmth.
- mug(c,250,63,jump,t);
+ mug(c,250,63,jump,t,(p.sessionStage??0)<3);
+ if(p.deskEvidence?.receipt){paper(c,76,120,46,24,4,-3);r(c,'#8d5b59',104,124,10,4);}
+ if(p.deskEvidence?.charm){poly(c,'#bfb1a5',[[226,112],[268,108],[272,130],[228,134]]);r(c,'#a14c5b',245,117,9,8);}
  paper(c,142,50,92,55,9,-9);label(c,'СВЕРКА',153,54,'#927368');r(c,'#a99079',148,63,64,1);r(c,'#ac927d',147,68,60,1);r(c,'#ba9d85',147,78,65,1);r(c,'#978579',147,88,57,1);
  if(active==='flip_page'){
   const q=pulse(dt,80,245,530);poly(c,'#a5907b',[[143,50],[221,42-snap(19*q)],[224,102],[134,104]]);
@@ -375,6 +389,18 @@ function evidenceShot(c:Pen,p:ActOneCutOptions,t:number,dt:number){
   if(pos<362)arm(c,pos,fingerY,-1,'doctor',.75,[W+15,13],[309,33]);
  }
  if(t>0&&mod(t,3600)<90)r(c,'#b39581',86,99,3,1);
+ // Diegetic forensic callout bracket on settled evidence; intensifies when player focuses clue [F]/click.
+ if(p.reduced||dt>=560){
+  const spot=actOneEvidenceHotspot(p.evidence);
+  const focused=!!p.evidenceFocused;
+  const col=focused?'#f6cf8a':'#c59b6d',len=focused?7:5;
+  const bx=spot.x-(focused?2:0),by=spot.y-(focused?2:0),bw=spot.w+(focused?4:0),bh=spot.h+(focused?4:0);
+  if(focused){tone(c,'#f2c57c',.14,()=>r(c,'#f2c57c',bx,by,bw,bh));}
+  r(c,col,bx,by,len,1);r(c,col,bx,by,1,len);
+  r(c,col,bx+bw-len,by,len,1);r(c,col,bx+bw-1,by,1,len);
+  r(c,col,bx,by+bh-1,len,1);r(c,col,bx,by+bh-len,1,len);
+  r(c,col,bx+bw-len,by+bh-1,len,1);r(c,col,bx+bw-1,by+bh-len,1,len);
+ }
 }
 function backpack(c:Pen,x:number,y:number){
  oval(c,'#201e2c',x,y+66,48,8);
@@ -450,8 +476,16 @@ export function renderActOneCinematic(c:Pen,p:ActOneCutOptions):void{
  else if(shot==='closeup_hands')handsShot(g,p,t,actAt);
  else if(shot==='closeup_eye')eyeShot(g,p,t,actAt);
  else if(shot==='insert_evidence')evidenceShot(g,p,t,actAt);
+ else if(shot==='ots_doctor')paintOtsDoctor(g,p,t,actAt);
+ else if(shot==='ots_marat')paintOtsMarat(g,p,t,actAt);
+ else if(shot==='desk_confrontation')paintDeskConfrontation(g,p,t,actAt);
+ else if(shot==='window_reflection')paintWindowReflection(g,p,t,actAt);
  else memoryShot(g,kind,frameTime,reduced);
+ if(shot==='closeup_tape'||shot==='closeup_hands'||shot==='closeup_eye'||shot==='insert_evidence'){
+  paintMoodGrade(g,p.moodGrade,p.sessionStage??0,p.recording===false);
+ }
  g.restore();
+ if(p.shotChanged)paintCutSplice(g,dt,reduced,p.cutSeed??0);
  const bar=actOneLetterboxHeight(flash||!!p.direction.letterbox,dt,reduced,!!p.previousLetterbox);
  if(bar>0){r(g,'#080912',0,0,W,bar);r(g,'#080912',0,H-bar,W,bar);}
  g.restore();

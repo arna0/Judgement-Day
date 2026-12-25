@@ -26,7 +26,7 @@ export function paintFilterTapeIris(c:Pen,elapsedTicks:number,reduced:boolean):v
  if(a>4&&elapsedTicks>4){c.globalAlpha=.36*(1-e);r(c,'#817883',0,a,W,1);r(c,'#4e626e',0,H-a-1,W,1);}
  c.restore();
 }
-type Transition={scene:'door'|'escape';age:number;clock:number;chip:'quiet'|'force';reduced:boolean;paintHero:(x:number,y:number,facing:1|-1,motion:number)=>void};
+type Transition={scene:'door'|'escape';age:number;clock:number;chip:'quiet'|'force';reduced:boolean;paintHero:(x:number,y:number,facing:1|-1,motion:number)=>void;heroX?:number;heroFacing?:1|-1;heroMotion?:number};
 function drawOpenDoor(c:Pen,amount:number,heat:number){
  if(amount<.015)return;
  const x=995-CAM,y=110,w=38,h=70,slit=snap(w*amount);
@@ -71,16 +71,17 @@ function threshold(c:Pen,o:Transition){
 }
 function escape(c:Pen,o:Transition,warm:number){
  const t=o.age,open=(1-ease((t-37)/24));drawOpenDoor(c,open,.35);
- const step=ease(t/104);const turn=ease((t-263)/75);const dir:1|-1=turn<.52?1:-1;
- // Walking frames only (not the movement system's run threshold). The half-step
- // between directions lets the silhouette change *after* he hears the sound.
- const px=snap(DOOR+3+step*35-turn*2);
- o.paintHero(px,F,dir,t<100?1+Math.floor(t*.62)%19:turn>0&&turn<1?8:0);
+ const step=ease(t/104);const turn=ease((t-263)/75);const scriptedDir:1|-1=turn<.52?1:-1;
+ // Supports both live playable alley sprint (heroX provided) and scripted fallback.
+ const px=o.heroX!==undefined?snap(o.heroX):snap(DOOR+3+step*35-turn*2);
+ const dir=o.heroFacing??scriptedDir;
+ const motion=o.heroMotion!==undefined?o.heroMotion:(t<100?1+Math.floor(t*.62)%19:turn>0&&turn<1?8:0);
+ o.paintHero(px,F,dir,motion);
  if(warm>.01&&!o.reduced){
  const a=t-180;
- for(let j=0;j<19;j++){const n=rnd(j,111),d=a-n%17;if(d<0||d>58)continue;
- const x=157+(n>>>12)%53+d*(.32+(n%17)/30),y=115+(n>>>16)%16-d*.65+d*d*.005;
- c.save();c.globalAlpha=warm*(1-d/60);r(c,j%4?'#db9660':'#efbd85',x,y,1+j%2,1);c.restore();}
+ for(let j=0;j<24;j++){const n=rnd(j,111),d=a-n%17;if(d<0||d>64)continue;
+ const x=157+(n>>>12)%58+d*(.36+(n%17)/28),y=115+(n>>>16)%18-d*.68+d*d*.005;
+ c.save();c.globalAlpha=warm*(1-d/66);r(c,j%4?'#db9660':'#efbd85',x,y,1+j%2,1);c.restore();}
  }
  if(t>=546){const a=t-546;
  c.save();c.globalAlpha=ease(a/12);r(c,'#131622',0,0,W,H);
@@ -94,7 +95,7 @@ export function paintFilterTransition(c:Pen,o:Transition):void{
  const b=o.reduced?13:snap(13*ease(o.age/25));r(c,'#050508',0,0,W,b);r(c,'#050508',0,H-b,W,b);c.restore();
 }
 type Voice='ada'|'marat';
-type Conversation={age:number;exitTicks?:number;speaker:Voice;talking:boolean;clock:number;reduced:boolean;emotion?:string;letterTick?:number};
+type Conversation={age:number;exitTicks?:number;speaker:Voice;talking:boolean;clock:number;reduced:boolean;emotion?:string;letterTick?:number;keycardSlide?:number;beatIndex?:number};
 type Face={canvas:HTMLCanvasElement;brush:Pen;key:string};
 const faces=new WeakMap<Pen,Partial<Record<Voice,Face>>>();
 function portrait(c:Pen,name:Voice,o:Conversation):Face|undefined{
@@ -114,8 +115,29 @@ function portrait(c:Pen,name:Voice,o:Conversation):Face|undefined{
 export function paintFilterConversation(c:Pen,o:Conversation):void{
  const entering=o.reduced?1:ease(o.age/12),exiting=o.exitTicks===undefined?0:o.reduced?1:ease(o.exitTicks/12);
  const travel=snap((1-entering+exiting)*130),top=31,bottom=143,delta=21;
+ // Ambient street life through the center kiosk window: sweeping distant patrol headlight + keycard slide handoff!
+ if(!o.reduced&&exiting<.5){
+  const sweep=mod(o.clock*1.3,520);
+  if(sweep<180){
+   const sx=snap(106+(sweep/180)*172);
+   c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.14*Math.sin((sweep/180)*Math.PI);
+   glow(c,o.emotion==='angry'?'#d4697b':'#77b4c2',sx,96,42,36,.42);
+   c.restore();
+  }
+ }
+ if((o.keycardSlide??0)>0&&exiting<.5){
+  const p=ease(o.keycardSlide!);
+  const kx=snap(246-p*88),ky=126;
+  c.save();
+  r(c,'#0c1220',kx-2,ky-2,24,13);r(c,'#6e8a94',kx,ky,20,9);r(c,'#d9c59c',kx+2,ky+2,8,3);r(c,'#8ce0c4',kx+13,ky+2,5,5);
+  if(!o.reduced)glow(c,'#8ce0c4',kx+10,ky+4,16,8,.28);
+  c.restore();
+ }
  for(const name of ['marat','ada'] as const){
- const left=name==='marat',active=o.speaker===name,ox=left?-travel:W+travel,side=left?1:-1,face=portrait(c,name,o);
+ const left=name==='marat',active=o.speaker===name;
+ // Active speaker leans subtly inward (+4 px) while listener recedes, breaking visual-novel stiffness.
+ const lean=o.reduced?0:(active?4:-2);
+ const ox=left?-travel+lean:W+travel-lean,side=left?1:-1,face=portrait(c,name,o);
  const screen=(x:number,y:number):Point=>[ox+side*x,y];
  const path:Point[]=[screen(0,top),screen(117,top),screen(117-delta,bottom),screen(0,bottom)];
  const cold=left?'#719d9f':'#a6698e',edge=left?'#62bcbd':'#d27ca6',dim=left?'#243846':'#41283e';
@@ -124,8 +146,9 @@ export function paintFilterConversation(c:Pen,o:Conversation):void{
  for(let j=0;j<11;j++)line(c,dim,...screen(4+j*13,top+3),...screen(-20+j*13,bottom));
  for(let j=0;j<2;j++){const yy=top+14+j*81;line(c,cold,...screen(0,yy),...screen(12,yy));line(c,dim,...screen(10,yy),...screen(19,yy-7));}
  const shift=!o.reduced&&!left&&o.emotion==='angry'&&active?3:0;
+ const bob=!o.reduced&&active&&o.talking?Math.round(Math.sin(o.clock*.35)):0;
  // Marat already looks right, Ada left. Never mirror their facial implants.
- const fx=left?ox-7:ox-119+shift,fy=top+2;
+ const fx=left?ox-7:ox-119+shift,fy=top+2+bob;
  if(face)c.drawImage(face.canvas,fx,fy);
  if(name==='ada'){
  const lip=fx+38,yp=fy+74,ember=lip-11;
@@ -137,6 +160,7 @@ export function paintFilterConversation(c:Pen,o:Conversation):void{
  c.restore();
  c.save();line(c,cold,...path[0],...path[1]);line(c,active?edge:cold,...path[1],...path[2]);line(c,cold,...path[2],...path[3]);
  line(c,edge,...screen(3,bottom-2),...screen(18,bottom-2));
+ if(active)line(c,edge,...screen(115,top+1),...screen(115-delta,bottom-1));
  c.restore();
  }
 }

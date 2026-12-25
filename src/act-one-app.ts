@@ -19,7 +19,7 @@ import {paintFilterTransition,filterSoundCues,paintFilterConversation,paintFilte
 import {readArchiveEntry,readFilterCheckpoint,replayArchiveEntrance,FILTER_CASE_ID,OLD_CASSETTE_KEY as PREF,FILTER_CASSETTE_KEY as KEY,type FilterCheckpoint as Checkpoint,type ArchiveEntry} from './act-one-filter-save.ts';
 import * as story from './content/act-one.ts';
 import {getActOneCutDirection,getActOneCutEvidence} from './content/act-one-direction.ts';
-import {renderActOneCinematic,actOneCutAudio} from './act-one-cinematic.ts';
+import {renderActOneCinematic,actOneCutAudio,actOneEvidenceHotspot,type SessionStage,type MoodGrade,type MaratPosture,type DoctorPosture,type DeskEvidenceState} from './act-one-cinematic.ts';
 import {paintActOneDrones} from './act-one-drone-art.ts';
 import {createActOneAftermath,resetActOneAftermath,stepActOneAftermath,paintActOneAftermath,paintActOneRainContact,actOneAftermathShake,playActOneAftermathAudio} from './act-one-aftermath.ts';
 import {paintActOneFx,actOneBlastWarmth,ActOneAudio,isActOneFxCue} from './act-one-fx.ts';
@@ -53,6 +53,9 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   <div id="a1-thought" class="a1-thought" hidden role="status"><span id="a1-thought-kicker"></span><p id="a1-thought-text"></p></div>
   <p id="a1-mark" class="a1-mark" hidden></p>
   <p id="a1-hand" class="a1-hand" hidden></p>
+  <button type="button" id="a1-evidence-tip" class="a1-evidence-tip" hidden></button>
+  <p id="a1-vhs-tag" class="a1-vhs-tag" hidden></p>
+  <p id="a1-escape-cue" class="a1-escape-cue" hidden>[D / Q] ВЫБЕЖАТЬ ИЗ ПЕРЕУЛКА</p>
   <p id="a1-glyph-label" class="a1-glyph-label" hidden></p>
   <p id="a1-cue" class="a1-cue" hidden><kbd>E</kbd> <span></span></p>
   <span id="a1-action-text" class="a1-sr" role="status"></span>
@@ -88,14 +91,89 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  let thoughtUntil=-1,bagBendUntil=-1,streetDash=0,streetDashLock=0,markUntil=-1,lastRetry=-1;
  const lineState=()=>current[lineAt]?story.readDialogueBeat(current[lineAt],(tick-lineStart)*dt,instant||reduced||chapter==='rewind'):{text:'',complete:true,glitch:false,slow:false};
  const expired=(o:Choice)=>o.tone==='red'&&readableAt>=0&&(tick-readableAt)*dt>=story.interruptWindowMs;
- function resetLine(){lineStart=tick;instant=false;readableAt=-1;dialogueKey='';voicePrinted=0;voiceAt=-500}
+ function resetLine(){lineStart=tick;instant=false;readableAt=-1;dialogueKey='';voicePrinted=0;voiceAt=-500;evidenceFocused=false;clearSpliceClip()}
+ function applyPosture(action?:string){
+  if(!action)return;
+  if(action==='head_down'||action==='rub_temple')maratPosture='hunched';
+  else if(action==='lean_forward'||action==='slam_table')maratPosture='tense';
+  else if(action==='look_away')maratPosture='turned';
+  if(action==='write_note'||action==='look_at_folder'||action==='flip_page')doctorPosture='writing';
+  else if(action==='adjust_glasses'||action==='remove_glasses')doctorPosture='leaning';
+  else if(action==='lean_back')doctorPosture='neutral';
+ }
+ function sessionStageOf():SessionStage{
+  if(chapter==='review'||chapter==='protocol')return 3;
+  if(chapter==='rewind')return 2;
+  if(chapter==='implant'||(chapter==='intro'&&getActOneCutEvidence(current[lineAt])==='medical'))return 1;
+  return 0;
+ }
+ function moodGradeOf(item:Line|undefined,action?:string):MoodGrade{
+  if(tapeStopped())return 'stopped';
+  if(action==='slam_table'||item?.mood==='angry'||(chapter==='review'&&statOf().kills>0))return 'crisis';
+  if(action==='scanner_fault'||action==='remove_glasses'||(chapter==='review'&&statOf().hasLog))return 'tense';
+  return 'cold';
+ }
+ function deskEvidenceOf():DeskEvidenceState{
+  const s=statOf();
+  return {
+   medical:sessionStageOf()>=1,
+   receipt:s.hasLog&&(chapter==='review'||chapter==='protocol'),
+   charm:s.hasCharm&&(chapter==='review'||chapter==='protocol'),
+   folderOpen:chapter==='review'||chapter==='implant'||(chapter==='intro'&&lineAt>=2),
+  };
+ }
+ function captureReviewClip(sim:CombatState){
+  if(!replayBase||replayLog.length<8)return;
+  const tag:ReviewClip['tag']=sim.room===2?'gallery':sim.room===4?'distribution':sim.guards.some(g=>g.defeat==='kill')?'lethal':'clear';
+  const label=tag==='gallery'?'▶ КАМЕРА К-04 · ГАЛЕРЕЯ':tag==='distribution'?'▶ КАМЕРА К-04 · РАСПРЕДЕЛИТЕЛЬ':tag==='lethal'?'▶ КАМЕРА К-04 · ПРИМЕНЕНИЕ СИЛЫ':'▶ КАМЕРА К-04 · УЗЕЛ ТЕПЛО';
+  const clip:ReviewClip={tag,label,base:sameJSON(replayBase),log:replayLog.slice()};
+  reviewClips=[...reviewClips.filter(c=>c.tag!==tag),clip];
+ }
+ function startSpliceClip(clip:ReviewClip){
+  const sim=rehydrateCombat(sameJSON(clip.base));
+  const skip=Math.max(0,clip.log.length-130);
+  for(let k=0;k<skip;k++){
+   if(sim.status!=='playing')break;
+   stepCombat(sim,clip.log[k]);
+  }
+  spliceSim=sim;spliceInputs=clip.log;spliceAt=skip;spliceLabel=clip.label;spliceEndTick=tick+130;
+  resetActOneAftermath(aftermath);resetActOneExposure(exposure);Object.assign(view,createCombatView());
+  sound.play('tape-splice');
+ }
+ function clearSpliceClip(){
+  if(!spliceSim)return;
+  spliceSim=null;spliceInputs=[];spliceAt=0;spliceLabel='';spliceEndTick=0;
+  sound.play('tape-splice');
+ }
+ function maybeTriggerReviewSplice(item:Line|undefined){
+  if(chapter!=='review'||reduced||!item||!reviewClips.length)return;
+  const txt=item.text;
+  let want:ReviewClip['tag']|null=null;
+  if(/галере/iu.test(txt))want='gallery';
+  else if(/распределител/iu.test(txt))want='distribution';
+  else if(statOf().kills>0&&/оружи|убит|выстрел|казн|тело|лёг/iu.test(txt))want='lethal';
+  else if(lineAt===2)want='clear';
+  if(!want||playedSplices.has(want))return;
+  const clip=reviewClips.find(c=>c.tag===want)??(want==='clear'?reviewClips.at(-1):undefined);
+  if(!clip)return;
+  playedSplices.add(want);
+  startSpliceClip(clip);
+ }
  function thought(kicker:string,text:string,ticks=280){el('thought').classList.remove('a1-broadcast');setText(el('thought-kicker'),kicker);setText(el('thought-text'),text);thoughtUntil=tick+ticks}
  function mark(text:string){el('mark').dataset.chip=chip;setText(el('mark'),text);markUntil=tick+83}
  
  let lock=false, notice='',noticeUntil=0,fxEvent='',fxAt=-1000,muted=false,volume=.82,reduced=reduceQuery.matches;
  let memorySubject:'charm'|'backpack'='charm';
  let previous=performance.now(),acc=0;
- let lastShot='wide_room';
+ let lastShot='wide_room',prevCutShot='',shotChanged=false,cutSeq=0,evidenceFocused=false;
+ let maratPosture:MaratPosture='neutral',doctorPosture:DoctorPosture='neutral';
+ let kioskCamX=0,keycardSlideAt=-1000;
+ let escapeHeroX=ACT1_STREET.door-(ACT1_STREET.width-W)+4,escapeHeroFacing:1|-1=1,escapeHeroMotion=0,escapeDash=0;
+ type ReviewClip={tag:'gallery'|'distribution'|'lethal'|'clear';label:string;base:CombatState;log:Partial<CombatInput>[]};
+ let reviewClips:ReviewClip[]=[];
+ let spliceSim:CombatState|null=null,spliceInputs:Partial<CombatInput>[]=[],spliceAt=0,spliceLabel='',spliceEndTick=0;
+ const playedSplices=new Set<string>();
+ let rewindSnap:CombatState|null=null;
  const exposure=createActOneExposure(),view=createCombatView();let lastGlyph:KeyTarget|null=null;
  let replayBase:CombatState|null=null,replayLog:Partial<CombatInput>[]=[],replayState:CombatState|null=null,replayAt=0;
  let chronoAt=-10000,chronoX=0,chronoY=0;
@@ -135,7 +213,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const data:Checkpoint={v:2,caseId:FILTER_CASE_ID,chip,chapter:where,streetX:x,news,pack,ada,adaRoute,honesty,truth,combat:combat?sameJSON(combat):null,elapsed};
   try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}
  }
- function jumpTo(next:Chapter){chapter=next;age=0;clear();idleSince=tick;resetLine();if(next==='door'||next==='escape'){noticeUntil=0;}dialogueKey='';if(next!=='protocol'&&!lock)focus()}
+ function jumpTo(next:Chapter){chapter=next;age=0;clear();idleSince=tick;resetLine();clearSpliceClip();if(next==='door'||next==='escape'){noticeUntil=0;}if(next==='escape'){escapeHeroX=ACT1_STREET.door-(ACT1_STREET.width-W)+4;escapeHeroFacing=1;escapeHeroMotion=0;escapeDash=0;}dialogueKey='';if(next!=='protocol'&&!lock)focus()}
  function message(text:string,frames=220){notice=text;noticeUntil=tick+frames}
  function effect(tag:string){fxEvent=tag;fxAt=tick;const actual=tag==='door'?'rec':tag; sound.setMuted(muted);if(isActOneFxCue(actual))sound.play(actual);}
  function show(lines:readonly Line[],end:()=>void,kind:Chapter='talk'){
@@ -162,6 +240,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  }
  function choose(id:string){
   if(lock)return;const opt=choices.find(a=>a.id===id);if(!opt||expired(opt))return;
+  // Katana ZERO mid-sentence red interrupt: cutting the speaker off fires tape-brake audio & hiss!
+  if(opt.tone==='red'){sound.play('interrupt-cut');effect('hiss')}
   choices=[];current=[];opt.pick();
  }
  function tapeStopped(){return chapter==='protocol'||current[lineAt]?.direction==='turn-off-recorder'&&(reduced||(tick-cutAt)*dt>=420)}
@@ -174,7 +254,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  function returnStreet(){if(kioskAt>=0){kioskExitAt=tick;kioskExitVoice=current[lineAt]?.speaker==='Марат'?'marat':'ada'}current=[];choices=[];kioskAt=-1;jumpTo('street');store('street')}
  const seeStreet=()=>{lock=false;el('paper').hidden=true;el('dossier').setAttribute('aria-expanded','false');returnStreet();mark(chip==='quiet'?'✓ ТИХИЙ ШАГ / МЕДКАРТА':'✓ БЕРСЕРК-М2 / МЕДКАРТА');sound.play('paper');effect('rewind')};
  function talkAda(){
-  kioskAt=tick;thoughtUntil=-1;moveTicks=0;
+  kioskAt=tick;kioskCamX=clamp(x-150,0,ACT1_STREET.width-W);keycardSlideAt=-1000;thoughtUntil=-1;moveTicks=0;
   if(ada){show(story.adaAftermath(adaRoute),returnStreet);return}
   show(story.interactionLines.ada.slice(0,-1),()=>ask(story.interactionLines.ada.at(-1)!,story.adaOptions.map(o=>({id:o.id,label:o.label,tone:o.tone,pick:()=>adaReply(o.id)}))));
  }
@@ -183,7 +263,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const outcome=story.adaOutcome(branch);
   if(!ada)honesty+=outcome.honesty;
   if(outcome.glitch){familyAt=tick;sound.play('ptsd-flash')}
-  ada=outcome.keyCard;adaRoute=branch;
+  ada=outcome.keyCard;adaRoute=branch;keycardSlideAt=tick;sound.play('latch');
   show([...story.adaLines(branch),...(branch==='family'?story.interactionLines.familyEcho:[])],()=>{sound.play('latch');message('Ключ-карта у Марата. Служебный вход справа.');returnStreet()});
  }
  function finishRewind(){
@@ -221,7 +301,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   return targets.find(t=>Math.abs(t.x-x)<28)??null;
  }
  function startReview(){
-  if(!combat)return;effect('rec');
+  if(!combat)return;effect('rec');playedSplices.clear();
   const stat=statOf(),route=(sector:4|5)=>combat?.cleared.find(r=>r.routeSector===sector)?.routeAccess??null;
   show([...story.legalReview(stat),...story.routeReview(route(4),route(5))],()=>{
    if(!stat.hasCharm){finishReview([]);return}
@@ -332,6 +412,10 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  el('paper-close').onclick=closePaper;
  el('next').onclick=advance;
  el('caption-next').onclick=advance;
+ el('evidence-tip').onclick=()=>{
+  if(lock||lastShot!=='insert_evidence')return;
+  evidenceFocused=!evidenceFocused;sound.play(evidenceFocused?'pen-click':'paper');focus();
+ };
  el('sound-start').onclick=()=>{muted=false;sound.setMuted(false);sound.unlock();sound.play(age<69?'latch':'hiss');el('sound-start').dataset.armed='yes';el('sound-start').hidden=true;focus()};
  if((chapter as Chapter)==='protocol')openPaper();
 
@@ -368,11 +452,14 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(e.code==='KeyV'&&!e.repeat&&combat&&chapter==='heat'&&remainingThreats(combat)===0&&replayLog.length>5){
    e.preventDefault();startTapeReplay();return;
   }
+  if(e.code==='KeyF'&&!e.repeat&&!lock&&lastShot==='insert_evidence'&&['intro','interrupt','review'].includes(chapter)){
+   e.preventDefault();evidenceFocused=!evidenceFocused;sound.play(evidenceFocused?'pen-click':'paper');return;
+  }
   if(['prologue','intro','talk','door','escape','review','rewind'].includes(chapter)&&['Enter','Space','KeyE'].includes(e.code)&&!target?.closest('button')){
    e.preventDefault();if(!e.repeat)advance();return;
   }
   const j=keymap[e.code];
-  if(j&&(chapter==='heat'||chapter==='street')){
+  if(j&&(chapter==='heat'||chapter==='street'||chapter==='escape')){
    e.preventDefault();
    if(e.repeat&&!sources.has(e.code))return;
    if(!e.repeat&&!sources.has(e.code)){
@@ -501,11 +588,13 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     case 'charm':memorySubject='charm';effect('memory');current=story.interactionLines.flashback;choices=[];lineAt=0;jumpTo('memory');return;
     case 'slip':{
      effect('rewind');
+     rewindSnap=sameJSON(combat);
      lastRetry=Math.max(0,combat.slips-1);
      current=combat.slips<=2?[story.retryLines(lastRetry)[0]]:[];
      choices=[];lineAt=0;complete=null;jumpTo('rewind');return;
     }
     case 'exit':
+     captureReviewClip(combat);
      if(advanceCombatRoom(combat)){
       jumpTo('escape');store('escape');
      }else{
@@ -532,16 +621,26 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    }
    voicePrinted=spoken.length;
   }
-  if(choices.some(o=>o.tone==='red')&&readableAt<0&&lineState().complete)readableAt=tick;
+  if(choices.some(o=>o.tone==='red')&&readableAt<0&&(lineState().complete||lineState().text.length>=Math.floor((current[lineAt]?.text.length??0)*.65)))readableAt=tick;
   const i=HELD();
   if(i.left||i.right||i.jump||i.attack||i.dash||!(combat&&chapter==='heat'?combat.player.grounded:ground))idleSince=tick;
   if(chapter==='prologue'){
-   beat=Math.min(story.prologueCaptions.length-1,Math.floor(age/160));
-   if(age>=160*story.prologueCaptions.length)startIntro();
+   const beatLen=85;
+   beat=Math.min(story.prologueCaptions.length-1,Math.floor(age/beatLen));
+   if(age>=beatLen*story.prologueCaptions.length)startIntro();
   }else if(chapter==='street')streetStep(i);
-  else if(chapter==='door'&&age>=180){roomStart();}
+  else if(chapter==='door'&&age>=115){roomStart();}
   else if(chapter==='heat')heatStep(i);
-  else if(chapter==='replay'&&replayState){
+  else if(chapter==='review'&&spliceSim){
+   const steps=spliceSim.chronoActive?4:1;
+   for(let k=0;k<steps;k++){
+    if(tick>=spliceEndTick||spliceAt>=spliceInputs.length||spliceSim.status!=='playing'){clearSpliceClip();break}
+    const re=stepCombat(spliceSim,spliceInputs[spliceAt++]);
+    stepCombatView(view,spliceSim,tick,null,reduced,re);
+    const rr=COMBAT_ROOMS[spliceSim.room];
+    stepActOneAftermath(aftermath,{room:spliceSim.room,floor:rr.floor,clockMs:tick*dt,worldClockMs:spliceSim.worldTime*dt,chip:spliceSim.chip,events:re,reducedMotion:reduced,wallBounds:{left:0,right:rr.width},platforms:rr.platforms});
+   }
+  }else if(chapter==='replay'&&replayState){
    const steps=replayState.chronoActive?4:1;
    for(let k=0;k<steps;k++){
     if(replayAt>=replayLog.length||replayState.status!=='playing'){exitReplay();break}
@@ -553,7 +652,22 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    }
   }else if(chapter==='memory'&&age*dt>=story.sceneTimes.memoryFlashMs){current=[];jumpTo('heat');thought('Марат / личная вещь',story.interactionLines.charm[0].text,240)}
   else if(chapter==='rewind'&&age>=(combat&&combat.slips>2?DEEP.rewindFastFrames:DEEP.rewindFrames))finishRewind();
-  else if(chapter==='escape'){if(age===180){fxEvent='blast';fxAt=tick}if(age*dt>=story.sceneTimes.escapeMs)startReview()}
+  else if(chapter==='escape'){
+   if(age===180){fxEvent='blast';fxAt=tick}
+   // Playable alley escape: player can sprint/dash right out of the blast zone, with gentle auto-walk fallback.
+   const dir=Number(!!i.right)-Number(!!i.left);
+   if(queued.has('dash')&&escapeDash<=0){escapeDash=10;sound.play('dash')}
+   if(escapeDash>0)escapeDash--;
+   if(dir!==0||escapeDash>0){
+    if(dir!==0)escapeHeroFacing=dir>0?1:-1;
+    escapeHeroX=clamp(escapeHeroX+(escapeDash>0?escapeHeroFacing*3.6:dir*2.05),ACT1_STREET.door-(ACT1_STREET.width-W)-4,W-16);
+    escapeHeroMotion++;
+    if(escapeHeroMotion%16===1)sound.play('foot-asphalt');
+   }else if(age>18&&age<110&&escapeHeroX<ACT1_STREET.door-(ACT1_STREET.width-W)+38){
+    escapeHeroFacing=1;escapeHeroX+=.42;escapeHeroMotion++;
+   }else escapeHeroMotion=0;
+   if((age>=230&&escapeHeroX>=W-22)||age*dt>=story.sceneTimes.escapeMs)startReview();
+  }
   const chrono=chapter==='heat'&&!!combat?.chronoActive;
   chronoBlend=clamp(chronoBlend+(chrono?.13:-.15),0,1);
   if(chrono!==lastChrono){
@@ -665,17 +779,62 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   let hot:Hot|null=null,camera=0;
   if(chapter==='prologue'){
    paintActOnePrologue(c,beat,tick,reduced);
-   if(age>=460&&age<480){
-    renderActOneCinematic(c,{direction:{shot:'wide_room'},elapsedMs:0,clockMs:tick*dt,tapeClockMs:elapsed*dt,recording:true,reduced});
-    paintFilterTapeIris(c,age-460,reduced);
+   if(age>=235&&age<255){
+    renderActOneCinematic(c,{direction:{shot:'wide_room'},elapsedMs:0,clockMs:tick*dt,tapeClockMs:elapsed*dt,recording:true,reduced,sessionStage:0,moodGrade:'cold'});
+    paintFilterTapeIris(c,age-235,reduced);
    }
   }else if(chapter==='door'||chapter==='escape'){
-   paintFilterTransition(c,{scene:chapter,age,clock:tick,chip,reduced,paintHero:(px,py,dir,motion)=>model(px,py,dir,motion,true,0)});
+   const escProps=chapter==='escape'?{heroX:escapeHeroX,heroFacing:escapeHeroFacing,heroMotion:escapeHeroMotion}:{};
+   paintFilterTransition(c,{scene:chapter,age,clock:tick,chip,reduced,...escProps,paintHero:(px,py,dir,motion)=>model(px,py,dir,motion,true,0,chapter==='escape'?escapeDash:0)});
+  }else if(chapter==='rewind'&&combat&&combat.slips>=2&&rewindSnap){
+   // Non-repetitive rewind after slip #1: scrub visually over the live combat room instead of repeating the tape deck!
+   const sim=rewindSnap,savedCombat=combat;combat=sim;
+   const room=COMBAT_ROOMS[sim.room],p=sim.player;
+   camera=combatCameraX(sim);
+   paintActOneRoom(c,routeArtIndex(sim.room),room,camera,Math.max(0,sim.worldTime-age*3),reduced);
+   paintCombatEnvironment(c,sim,camera,reduced);paintRouteEquipment(c,sim,camera,reduced);
+   paintActOneDrones(c,sim.drones,sim.panel,camera,Math.max(0,sim.worldTime-age*3),reduced);
+   actors(camera);
+   model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
+   paintCombatEnvironmentFront(c,sim,camera,reduced);
+   combat=savedCombat;
+   if(!reduced){
+    c.save();c.fillStyle='#241936';c.globalAlpha=.34;c.fillRect(0,0,W,H);
+    c.fillStyle='#90cad4';c.globalAlpha=.14;for(let sy=0;sy<H;sy+=4)c.fillRect(0,sy,W,1);
+    const barY=((H-age*7)%H+H)%H;c.globalAlpha=.28;c.fillRect(0,barY,W,3);c.restore();
+   }
+  }else if(chapter==='review'&&spliceSim){
+   // Weaponized VHS replay clip inside review: plays the player's own combat footage as evidence!
+   const sim=spliceSim,savedCombat=combat;combat=sim;
+   const room=COMBAT_ROOMS[sim.room],p=sim.player;
+   if(view.room!==sim.room)stepCombatView(view,sim,tick,null,reduced,[]);
+   camera=view.camera;
+   paintActOneRoom(c,routeArtIndex(sim.room),room,camera,sim.worldTime,reduced);
+   paintCombatEnvironment(c,sim,camera,reduced);paintRouteEquipment(c,sim,camera,reduced);
+   paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,pass:'back'});
+   paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
+   actors(camera);
+   const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
+   paintCombatEnvironmentFront(c,sim,camera,reduced);
+   paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,strike:{player:p,chip:sim.chip},pass:'front',
+    hero:{x:p.x,y:p.y,paint:(scratch,fx,fy)=>drawHeavyMarat(scratch,fx,fy,livePose)}});
+   combat=savedCombat;
+   if(!reduced){
+    c.save();c.fillStyle='#132230';c.globalAlpha=.26;c.fillRect(0,0,W,H);
+    c.fillStyle='#96d8e0';c.globalAlpha=.11;for(let sy=0;sy<H;sy+=4)c.fillRect(0,sy,W,1);
+    c.globalAlpha=.20;c.fillRect(0,(tick*3)%H,W,2);c.restore();
+   }
   }else if(['intro','interrupt','implant','review','protocol','rewind'].includes(chapter)){
    const item=current[lineAt],who=item?.speaker==='Марат'?'marat':'doctor';
    const cue=chapter+'|'+lineAt+'|'+(item?.text??'');
    const direction=getActOneCutDirection(item,lineAt,chapter==='rewind'?'rewind':'interview');lastShot=direction.shot;
-   if(cue!==cutKey){cutKey=cue;cutAt=tick;lastAudioCut='';previousLetterbox=cutLetterbox;cutLetterbox=!!direction.letterbox}
+   if(cue!==cutKey){
+    cutKey=cue;cutAt=tick;lastAudioCut='';previousLetterbox=cutLetterbox;cutLetterbox=!!direction.letterbox;
+    shotChanged=prevCutShot!==''&&prevCutShot!==direction.shot;prevCutShot=direction.shot;cutSeq++;
+    applyPosture(direction.action);
+    if(shotChanged&&!lock&&tick>0&&chapter!=='rewind')sound.play('tape-splice');
+    maybeTriggerReviewSplice(item);
+   }
    const cutMs=(tick-cutAt)*dt;
    if(direction.action==='remove_glasses'&&(cutMs>=380||reduced))glassesOff=true;
    if(!lock&&tick>0){
@@ -686,7 +845,9 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    }
    renderActOneCinematic(c,{direction,elapsedMs:cutMs,clockMs:tick*dt,tapeClockMs:elapsed*dt,speaker:who,
     typing:!!item&&['Марат','Воронова'].includes(item.speaker)&&!lineState().complete,evidence:getActOneCutEvidence(item),letterTick:lineState().text.length,recording:!tapeStopped(),
-    doctorGlassesOff:glassesOff,rewinding:chapter==='rewind',reduced,previousLetterbox});
+    doctorGlassesOff:glassesOff,rewinding:chapter==='rewind',reduced,previousLetterbox,
+    sessionStage:sessionStageOf(),moodGrade:moodGradeOf(item,direction.action),maratPosture,doctorPosture,
+    deskEvidence:deskEvidenceOf(),evidenceFocused,shotChanged,cutSeed:cutSeq});
    if(chapter==='intro'&&tick-irisAt<25)paintFilterTapeIris(c,tick-irisAt,reduced);
   }else if((chapter==='replay'&&replayState)||(combat&&(chapter==='heat'||chapter==='talk'||chapter==='memory'))){
    const sim=chapter==='replay'&&replayState?replayState:combat!;
@@ -711,8 +872,19 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    if(chapter==='heat')lastGlyph=nearKeyGlyph(sim,combatGlyph(sim));
    else lastGlyph=null;
   }else{
-   const approach=chapter==='talk'&&kioskAt>=0?(reduced?1:Math.min(1,(tick-kioskAt)/24)):0;
-   camera=Math.floor(clamp((1-approach)*(x-150)+approach*(ACT1_STREET.ada-174),0,ACT1_STREET.width-W));
+   const item=chapter==='talk'?current[lineAt]:undefined;
+   // Dynamic kiosk camera framing: gently pans toward the subject/door/terminal by topic instead of freezing.
+   let targetCam=x-150;
+   if(chapter==='talk'&&kioskAt>=0){
+    const txt=item?.text??'';
+    const topicBias=/двер|вход|тепл|карт/iu.test(txt)?24:/вестник|рот|имплант|фильтр/iu.test(txt)?-22:item?.speaker==='Марат'?-12:10;
+    targetCam=ACT1_STREET.ada-174+topicBias;
+    const smooth=reduced?1:1-Math.exp(-0.11);
+    kioskCamX=kioskCamX+(clamp(targetCam,0,ACT1_STREET.width-W)-kioskCamX)*smooth;
+    camera=Math.floor(kioskCamX);
+   }else{
+    camera=Math.floor(clamp(targetCam,0,ACT1_STREET.width-W));
+   }
    paintActOneStreet(c,camera,tick,reduced,false,ada);
    const ax=ACT1_STREET.ada-camera;
    if(ax> -20&&ax<W+20)drawCharacter(c,ax,ACT1_STREET.floor,{kind:'ada',tick,reduce:reduced,near:Math.abs(ACT1_STREET.ada-x)<25} as Parameters<typeof drawCharacter>[3]);
@@ -729,7 +901,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(chapter==='talk'){
    const item=current[lineAt],key='world|'+lineAt+'|'+(item?.text??'');
    if(key!==cutKey){cutKey=key;cutAt=tick;lastAudioCut=''}
-   if(kioskAt>=0)kioskFaces({age:tick-kioskAt,speaker:item?.speaker==='Марат'?'marat':'ada',talking:!!item&&['Марат','Ада'].includes(item.speaker)&&!lineState().complete,clock:tick,reduced,emotion:item?.mood,letterTick:lineState().text.length});
+   if(kioskAt>=0)kioskFaces({age:tick-kioskAt,speaker:item?.speaker==='Марат'?'marat':'ada',talking:!!item&&['Марат','Ада'].includes(item.speaker)&&!lineState().complete,clock:tick,reduced,emotion:item?.mood,letterTick:lineState().text.length,beatIndex:lineAt,keycardSlide:keycardSlideAt>=0?clamp((tick-keycardSlideAt)/42,0,1):0});
    const familyTick=tick-familyAt;
    if(familyTick>=0&&familyTick<12&&!reduced){
     // A single held negative, not the separate two-second charm memory or a strobe.
@@ -820,15 +992,27 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const caption=el('caption');caption.hidden=chapter!=='prologue'&&chapter!=='escape';
   el('caption-next').hidden=chapter==='escape'&&age<210;setHidden(el('sound-start'),chapter!=='prologue'||el('sound-start').dataset.armed==='yes');
   if(!caption.hidden){
-   const intro=chapter==='prologue',within=age%160;
-   const card=intro&&age<460?story.prologueCaptions[beat]:'';
-   setText(el('caption-kicker'),'');setText(el('caption-line'),intro?(reduced?card:card.slice(0,Math.max(0,Math.floor((within-6)/2)))):'');
+   const intro=chapter==='prologue',beatLen=85,within=age%beatLen;
+   const card=intro&&age<235?story.prologueCaptions[beat]:'';
+   setText(el('caption-kicker'),'');setText(el('caption-line'),intro?(reduced?card:card.slice(0,Math.max(0,Math.floor((within-4)/1.6)))):'');
    el('caption-line').classList.toggle('a1-leader',intro);
    el('caption-next').classList.toggle('a1-film-skip',true);
   }
+  const showEvidenceTip=!lock&&lastShot==='insert_evidence'&&!spliceSim&&['intro','interrupt','review'].includes(chapter);
+  const tipEl=el('evidence-tip');setHidden(tipEl,!showEvidenceTip);
+  if(showEvidenceTip){
+   const spot=actOneEvidenceHotspot(getActOneCutEvidence(current[lineAt]));
+   tipEl.classList.toggle('is-focused',evidenceFocused);
+   setText(tipEl,evidenceFocused?spot.tag+' — '+spot.note:'[F] Осмотреть: '+spot.tag);
+  }
+  const vhsEl=el('vhs-tag');setHidden(vhsEl,!(chapter==='review'&&spliceSim&&!lock));
+  if(!vhsEl.hidden)setText(vhsEl,spliceLabel);
+  setHidden(el('escape-cue'),!(chapter==='escape'&&!lock&&age<240));
   const item=current[lineAt];const live=!!item&&['intro','interrupt','talk','rewind','review','memory'].includes(chapter)&&!lock;
   el('dialog').hidden=!live;const portrait=el<HTMLCanvasElement>('portrait');
   if(live){
+   const spKey=item.speaker==='Марат'?'marat':item.speaker==='Воронова'?'doctor':item.speaker==='Ада'?'ada':item.speaker==='Терминал'?'terminal':'other';
+   el('dialog').dataset.speaker=spKey;
    const key=chapter+'|'+lineAt+'|'+item.text+'|'+choices.map(x=>x.id).join(',');
    if(key!==dialogueKey){
     dialogueKey=key;setText(el('speaker'),item.speaker);setText(el('voice'),item.speaker+': '+item.text);
@@ -839,13 +1023,18 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     });
    }
    const printed=lineState();setText(el('line'),printed.text);
+   const dirNow=getActOneCutDirection(item,lineAt,chapter==='rewind'?'rewind':'interview');
    el('line').classList.toggle('a1-glitch',!reduced&&printed.glitch);
+   el('line').classList.toggle('a1-slow',printed.slow);
+   el('line').classList.toggle('a1-tremor',!reduced&&(item.mood==='angry'||dirNow.action==='slam_table'||dirNow.action==='scanner_fault'));
    el('next').hidden=choices.length>0||!printed.complete||chapter==='rewind'||chapter==='memory';
    for(const a of choices){
     if(a.tone!=='red')continue;
     const opt=document.getElementById('a1-choice-'+a.id) as HTMLButtonElement|null;if(!opt)continue;
     const closed=expired(a),sLeft=readableAt<0?3:Math.max(0,Math.ceil((story.interruptWindowMs-(tick-readableAt)*dt)/1000));
-    const to=choices.indexOf(a)+1;setText(opt,to+' · '+a.label+(closed?' · поздно':' · '+sLeft+' с'));opt.disabled=closed;
+    const to=choices.indexOf(a)+1;
+    const cutTag=!printed.complete&&!closed?' · ПЕРЕБИТЬ!':closed?' · поздно':' · '+sLeft+' с';
+    setText(opt,to+' · '+a.label+cutTag);opt.disabled=closed;
     opt.style.setProperty('--time',readableAt<0?'100%':Math.round(clamp(1-(tick-readableAt)*dt/story.interruptWindowMs,0,1)*100)+'%');
    }
    portrait.hidden=chapter!=='talk'||kioskAt>=0||!['Ада','Марат'].includes(item.speaker);
@@ -867,6 +1056,6 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   if(amb!==lastAmbience||tick-lastAmbienceTick>=(combatMusic>0?2:6)){lastAmbience=amb;lastAmbienceTick=tick;sound.setAmbience({lamp,rain:wet,tape,drone:drone ? .46 : 0,combat:combatMusic,clockMs:tick*dt,paused:lock||document.hidden})}
   drawWorld();refresh();requestAnimationFrame(loop);
  }
- if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,adaRoute,honesty,truth,combat,lock,stat:statOf(),memoriesFound:Number(statOf().hasCharm),kiosk:kioskAt>=0,shot:lastShot,events:audit?.slice(),view:chapter==='heat'?{...view,glyph:lastGlyph}:null,effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});
+ if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,adaRoute,honesty,truth,combat,lock,stat:statOf(),memoriesFound:Number(statOf().hasCharm),kiosk:kioskAt>=0,shot:lastShot,stage:sessionStageOf(),maratPosture,doctorPosture,evidenceFocused,spliced:!!spliceSim,clipsCount:reviewClips.length,escapeHeroX,events:audit?.slice(),view:chapter==='heat'?{...view,glyph:lastGlyph}:null,effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});
  focus();requestAnimationFrame(loop);
 }

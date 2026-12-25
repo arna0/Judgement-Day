@@ -35,19 +35,24 @@ function architecture(c:Pen){
  r(c,'#392d40',297,48,2,50);r(c,'#754f68',298,48,1,40);r(c,'#a86b83',298,50,1,13);glow(c,'#77465d',298,69,11,30,.14);
  r(c,'#292e3a',188,83,26,11);r(c,'#4d4651',188,83,26,1);for(let i=0;i<3;i++)r(c,'#393745',190,85+i*2,22,1);
 }
-function roomLight(c:Pen,t:number){
- for(let j=0;j<23;j++){const n=rnd(j,11),y=25+mod((n>>>8)%56+t*.025*(j%3+1),58);r(c,j%4?'#536c81':'#6e8791',22+n%79,y,1,Math.min(5,84-y));}
+function roomLight(c:Pen,t:number,stage=0,mood?:string,stopped=false){
+ const drops=23+stage*7;
+ for(let j=0;j<drops;j++){const n=rnd(j,11),y=25+mod((n>>>8)%56+t*.025*(j%3+1),58);r(c,j%4?'#536c81':'#6e8791',22+n%79,y,1,Math.min(5,84-y));}
  for(const x of [40,61,83]){r(c,'#182536',x,25,4,59);r(c,'#526879',x,25,1,60);}r(c,'#1b283c',20,51,83,4);r(c,'#5a6a7c',20,52,82,1);
- const x=155+Math.round(Math.sin(t/1250)*3);
- c.save();c.globalCompositeOperation='lighter';c.globalAlpha=.24;
- poly(c,'#895c3c',[[x-20,26],[x+19,26],[247,123],[56,133]]);
- c.globalAlpha=.105;poly(c,'#b47845',[[x-11,28],[x+12,28],[213,120],[93,129]]);
+ const sway=stage>=2?4:3;
+ const x=155+Math.round(Math.sin(t/1250)*sway);
+ c.save();c.globalCompositeOperation='lighter';
+ const outerCol=stopped?'#3e4656':mood==='crisis'?'#a04b3d':mood==='tense'?'#4a7e8a':'#895c3c';
+ const innerCol=stopped?'#515c6d':mood==='crisis'?'#c86a46':mood==='tense'?'#6ba6b0':'#b47845';
+ c.globalAlpha=stopped?.12:.24;
+ poly(c,outerCol,[[x-20,26],[x+19,26],[247,123],[56,133]]);
+ c.globalAlpha=stopped?.05:.105;poly(c,innerCol,[[x-11,28],[x+12,28],[213,120],[93,129]]);
  for(let i=0;i<20;i++){const d=mod(rnd(i,81)%84+t*.005,86),u=rnd(i,51)%51-25,s=(u/25)*(9+d*.79);c.globalAlpha=.29-(d*.0015);r(c,'#cdaa87',x+s+Math.sin(t/1800+i),29+d,i%8===1?2:1,1);}
  c.restore();
  line(c,'#68606a',154,0,x,15);line(c,'#292a39',155,0,x+1,15);
  poly(c,'#1b1c29',[[x-12,14],[x+13,14],[x+23,23],[x+22,28],[x-23,28],[x-24,23]]);
  poly(c,'#66504f',[[x-10,15],[x+11,15],[x+19,22],[x-19,22]]);r(c,'#8b6959',x-19,24,40,2);
- r(c,'#e2ac77',x-20,26,41,2);r(c,'#f1cf9d',x-14,26,28,1);glow(c,'#9e6540',x,28,35,11,.22);
+ r(c,stopped?'#8a929e':'#e2ac77',x-20,26,41,2);r(c,stopped?'#aab3bd':'#f1cf9d',x-14,26,28,1);glow(c,stopped?'#556072':'#9e6540',x,28,35,11,stopped?.10:.22);
 }
 function chair(c:Pen,x:number,y:number,f:1|-1,far=false){
  const d=far?'#2b303d':'#303b4a',l=far?'#5b5763':'#5c6776',back=far?'#161d28':'#171f2a';
@@ -232,12 +237,12 @@ function recorder(c:Pen,t:number,on:boolean){
  for(const x of [153,164]){r(c,'#647681',x-1,103,4,3);r(c,'#b09e8c',x+(t>0&&on?Math.round(Math.sin(t/96+x)):0),104,1,1);}
  r(c,'#322f40',146,110,23,2);r(c,on?'#e08281':'#778791',171,108,2,2);if(on)glow(c,'#b94b64',171,109,5,3,.14);
 }
-function cup(c:Pen,t:number,jump:number){
+function cup(c:Pen,t:number,jump:number,steaming=true){
  oval(c,'#503b46',228,111,10,4);const y=102-jump;
  poly(c,'#8c695e',[[231,y-3],[236,y-4],[239,y-2],[239,y+2],[235,y+5],[231,y+5],[232,y+3],[236,y+2],[237,y],[236,y-2],[231,y-1]]);
  poly(c,'#997463',[[219,y-5],[233,y-5],[232,y+5],[229,y+8],[222,y+7],[220,y+5]]);
- poly(c,'#c29374',[[220,y-5],[226,y-6],[226,y+6],[222,y+6]]);oval(c,'#c3a890',226,y-5,7,2);oval(c,'#503944',226,y-5,5,1);
- c.save();for(let i=0;i<7;i++){const s=mod(i*3+t*.009,20);c.globalAlpha=.28-s*.011;r(c,'#dbb389',224+Math.round(Math.sin(s*.5+t/1018)*2-s*.095),y-8-s,3-s%2,1);}c.restore();
+ poly(c,'#c29374',[[220,y-5],[226,y-6],[226,y+6],[222,y+6]]);oval(c,'#c3a890',226,y-5,7,2);oval(c,steaming?'#503944':'#2f242c',226,y-5,5,1);
+ if(steaming){c.save();for(let i=0;i<7;i++){const s=mod(i*3+t*.009,20);c.globalAlpha=.28-s*.011;r(c,'#dbb389',224+Math.round(Math.sin(s*.5+t/1018)*2-s*.095),y-8-s,3-s%2,1);}c.restore();}
 }
 function glassesOnDesk(c:Pen,x:number,y:number,rest:boolean){
  const [a,b]=rest?[5,6]:[4,5];path(c,'#b6a596',[x-a,y],[x-1,y-1],[x+1,y],[x+b,y-2],[x+b+2,y],[x+b-1,y+2]);
@@ -245,23 +250,39 @@ function glassesOnDesk(c:Pen,x:number,y:number,rest:boolean){
 }
 
 export function paintActOneInterviewWide(c:Pen,p:ActOneCutOptions,t:number,dt:number){
- staticStrip(c,'act1-wide-cinematic-seated',W,H,0,architecture);roomLight(c,t);
+ const stage=p.sessionStage??0,stopped=p.recording===false;
+ staticStrip(c,'act1-wide-cinematic-seated',W,H,0,architecture);roomLight(c,t,stage,p.moodGrade,stopped);
  chair(c,49,73,1);chair(c,263,67,-1,true);legs(c,'marat');legs(c,'doctor');
  const a=p.direction.action,idle=p.reduced?0:Number(Math.sin(t/1270)>.63);
- const lean=a==='lean_forward'?ease(dt/400):0,turn=a==='look_away'?ease(dt/400):0,back=a==='lean_back'?ease(dt/510):0;
- const bowed=a==='head_down'?1:0;
- const mx=90+Math.round(lean*7-turn*2)+bowed,my=58+Math.round(lean*3)-idle+bowed,dx=219+Math.round(back*7),dy=51-Math.round(back*3);
+ // Persistent posture carries between beats so characters never snap-teleport back to neutral.
+ const lean=a==='lean_forward'?ease(dt/400):p.maratPosture==='tense'?.65:0;
+ const turn=a==='look_away'?ease(dt/400):p.maratPosture==='turned'?.75:0;
+ const back=a==='lean_back'?ease(dt/510):0;
+ const dLean=p.doctorPosture==='leaning'&&!back?3:0;
+ const bowed=a==='head_down'?1:p.maratPosture==='hunched'?1:0;
+ const mx=90+Math.round(lean*7-turn*2)+bowed,my=58+Math.round(lean*3)-idle+bowed,dx=219+Math.round(back*7)-dLean,dy=51-Math.round(back*3)+(dLean?1:0);
  trunk(c,'marat',mx,my);trunk(c,'doctor',dx,dy);
  const talking=p.typing!==false&&!p.reduced?1+mod(Math.floor(p.letterTick??t/55),3):0,
   blinkMarat=t>0&&mod(t+491,4110)>4006,blinkDoctor=t>0&&mod(t+1357,4820)>4690;
  const off=a==='remove_glasses'?p.reduced||dt>=380:!!p.doctorGlassesOff;
  face(c,'marat',mx+(turn>.6?-2:0),my+bowed*3,turn>.6?-1:1,blinkMarat,p.speaker==='marat'?talking:0,!!lean||!!bowed);
  if(bowed&&!p.reduced&&mod(t+90,1900)<128){r(c,'#8cb9b6',mx-7,my+5,1,1);glow(c,'#70999f',mx-7,my+5,3,2,.21);}
- const glance=a==='look_at_folder'?ease((dt-120)/600):0;
+ const glance=a==='look_at_folder'?ease((dt-120)/600):p.doctorPosture==='writing'?.45:0;
  face(c,'doctor',dx-Math.round(glance),dy+Math.round(glance*2),-1,blinkDoctor,p.speaker==='doctor'?talking:0,a==='write_note'||glance>.42,off);
  desk(c);
  const writing=a==='write_note',write=writing?ease((dt-197)/900):0,flipping=a==='flip_page',fl=flipping?pulse(dt,97,242,564):0;
- folio(c,fl,Math.floor(write*5));recorder(c,t,p.recording!==false);cup(c,t,a==='slam_table'?Math.round(pulse(dt,300,385,558)*8):0);
+ folio(c,fl,Math.floor(write*5));
+ // Accumulating physical desk evidence as Cassette I progresses.
+ if(p.deskEvidence?.medical||stage>=1){
+  poly(c,'#d5be9c',[[172,110],[194,108],[198,116],[174,118]]);r(c,'#a76460',188,111,4,3);
+ }
+ if(p.deskEvidence?.receipt){
+  poly(c,'#e0cca9',[[116,108],[139,106],[136,116],[112,118]]);r(c,'#8b5c5b',129,109,5,3);
+ }
+ if(p.deskEvidence?.charm){
+  poly(c,'#c2b5a9',[[150,115],[170,113],[172,121],[152,123]]);r(c,'#a44b5b',159,116,5,4);
+ }
+ recorder(c,t,!stopped);cup(c,t,a==='slam_table'?Math.round(pulse(dt,300,385,558)*8):0,stage<3&&!stopped);
  // Marat's near arm leans on the near edge. His far prosthetic is half lost to shadow.
  const rub=a==='rub_temple'?ease((dt-60)/445):0,slam=a==='slam_table'?pulse(dt,37,232,310):0;
  arm(c,'marat',{shoulder:[mx+14,my+25],elbow:[108,93],wrist:[118,100],vector:[1,.04]},true,true);

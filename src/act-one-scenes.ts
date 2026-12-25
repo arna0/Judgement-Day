@@ -200,10 +200,54 @@ export function paintActOneStreet(c:Pen,camera:number,tick:number,reduce:boolean
  * A black tape leader, with a few almost-black oxide flecks. The actual
  * typewritten cards are overlaid by the client; no premature REC or title.
  */
-export function paintActOnePrologue(c:Pen,_beat:number,tick:number,reduce:boolean){
- c.save();c.imageSmoothingEnabled=false;r(c,'#050508',0,0,W,H);
- if(!reduce){const phase=Math.floor(tick/7);for(let i=0;i<42;i++){
-  const n=rnd(i,phase+71);r(c,i%4?'#090a10':'#0c0d14',n%W,(n>>>12)%H,1+(n%5===0?1:0),1);
- }if(phase%43===17){const n=rnd(phase,19);r(c,'#0e1018',n%258,(n>>>10)%H,7+n%24,1);}}
+export function paintActOnePrologue(c:Pen,beat:number,tick:number,reduce:boolean){
+ c.save();c.imageSmoothingEnabled=false;r(c,'#05060b',0,0,W,H);
+ // Subtle dark steel tape-deck deck housing at top & bottom framing the archival leader.
+ r(c,'#0b0d16',0,0,W,26);r(c,'#1a2130',0,26,W,1);
+ r(c,'#0b0d16',0,H-26,W,26);r(c,'#1a2130',0,H-27,W,1);
+ // Film grain + occasional VHS hairline
+ if(!reduce){
+  const phase=Math.floor(tick/6);
+  for(let i=0;i<36;i++){
+   const n=rnd(i,phase+71);r(c,i%4?'#0c0e17':'#141825',n%W,27+(n>>>12)%(H-54),1+(n%5===0?1:0),1);
+  }
+  if(phase%29===11){const n=rnd(phase,19);r(c,'#202838',n%258,30+(n>>>10)%(H-60),14+n%42,1);}
+ }
+ // Diegetic 3-beat tape-deck boot sequence (all integer pixels, deterministic under reduced motion).
+ if(beat<=0){
+  // Beat 0: cassette shell seating downward into the dark bay + standby cyan slit.
+  const drop=reduce?0:Math.max(0,18-Math.floor(tick/2));
+  r(c,'#111521',122,34+drop,140,20);r(c,'#252f42',124,36+drop,136,16);
+  r(c,'#151b29',138,40+drop,108,8);r(c,'#6e8794',152,43+drop,80,2);
+  r(c,'#549aa6',18,10,6,3);r(c,'#2a3b48',26,10,24,3);
+ }else if(beat===1){
+  // Beat 1: dual magnetic reels spinning up symmetrically + live VU meter segments along bottom.
+  const spin=reduce?0:Math.floor(tick/3);
+  for(const rx of [68,W-68]){
+   r(c,'#141926',rx-16,H/2-16,32,32);r(c,'#242e40',rx-13,H/2-13,26,26);r(c,'#0d111b',rx-7,H/2-7,14,14);
+   const spoke=spin%4;
+   r(c,'#586e7d',spoke%2?rx-11:rx-1,spoke%2?H/2-1:H/2-11,spoke%2?22:2,spoke%2?2:22);
+   r(c,'#8aa0aa',rx-2,H/2-2,4,4);
+  }
+  const bars=reduce?6:4+((Math.floor(tick/4)*5+rnd(tick>>2,13))%9);
+  for(let b=0;b<12;b++){
+   const lit=b<bars;
+   r(c,lit?(b>=9?'#c85f6b':'#66a8b2'):'#182030',132+b*10,H-17,7,5);
+  }
+ }else{
+  // Beat 2: REC tally lamp flaring + warm amber interrogation lamp bleed awakening at center.
+  const pulseOn=reduce||tick%24<16;
+  r(c,pulseOn?'#e06878':'#4f2732',18,9,7,5);r(c,'#b87c86',29,10,18,3);
+  const warmH=reduce?36:Math.min(54,10+Math.floor((tick%160)*0.7));
+  c.save();c.globalAlpha=0.14;
+  r(c,'#8a593a',W/2-76,H/2-Math.floor(warmH/2),152,warmH);
+  c.globalAlpha=0.09;
+  r(c,'#c78858',W/2-42,H/2-Math.floor(warmH/3),84,Math.floor(warmH*2/3));
+  c.restore();
+  for(let b=0;b<12;b++){
+   const lit=b<(reduce?8:7+(tick>>2)%4);
+   r(c,lit?(b>=9?'#d66a74':'#84b8be'):'#182030',132+b*10,H-17,7,5);
+  }
+ }
  c.restore();
 }
