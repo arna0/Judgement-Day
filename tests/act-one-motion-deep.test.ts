@@ -36,7 +36,7 @@ test('wall slide and wall jump are distinct oriented cels; floor and second cham
  const s=room(),p=s.player,w=COMBAT_ROOMS[0].walls[0];p.x=w.x-5;p.y=w.y+8;p.grounded=false;p.coyote=0;p.vy=3;
  stepCombat(s,{right:true});assert.equal(p.motion!.state,'WALL_SLIDE');assert.equal(deepHeroPose(s).style,'wall-slide');
  stepCombat(s,{right:true,jump:true});assert.equal(p.motion!.state,'WALL_JUMP');assert.ok(p.vx<0&&p.vy<0);
- assert.equal(T.slideCooldownFrames,21);
+ assert.equal(T.slideCooldownFrames,32);
 });
 type Args=Parameters<typeof drawHeavyMarat>[3];
 function pixels(a:Args){const rows=new Map<string,string>();const c={fillStyle:'',imageSmoothingEnabled:true,fillRect(x:number,y:number,w:number,h:number){assert.ok([x,y,w,h].every(Number.isInteger));for(let i=0;i<w;i++)for(let j=0;j<h;j++)rows.set((x+i)+','+(y+j),this.fillStyle)}};drawHeavyMarat(c as unknown as CanvasRenderingContext2D,0,0,a);return [...rows].sort()}

@@ -13,11 +13,13 @@ export type RoomEnv={wallMarks?:WallMark[];doors:EnvDoor[];props:EnvProp[];valve
 type V={x:number;y:number};type Rect=V&{w:number;h:number};
 type Layout={door:readonly [number,number];valve:readonly [number,number];props:readonly (readonly [PropKind,number,number])[]};
 const SETS:readonly Layout[]=[
- // Tutorial partition hides the smoking guard; the upper gantry remains a quiet bypass.
- {door:[219,184],props:[['bottle',78,184],['wrench',181,184],['pipe',334,148]],valve:[194,166]},
+ // Airlock: door hides smoking sentry + second marksman behind him; bottle/wrench set up breach chains.
+ {door:[219,184],props:[['bottle',78,184],['wrench',181,184],['pipe',346,148]],valve:[194,166]},
+ // Watch corridor: upper breachable door, wrench/bottle on floor, pipe on east catwalk.
  {door:[424,128],props:[['wrench',91,184],['bottle',269,184],['pipe',531,149]],valve:[397,166]},
- // The lower relay door lines up with the first guard, then the marksman.
+ // Switchboard: lower breach lines up guard + shotgun marksman; upper catwalk holds pipe + receipt.
  {door:[211,184],props:[['bottle',171,184],['wrench',369,184],['pipe',531,118]],valve:[388,166]},
+ // Boiler: pipe + bottle lead into front guard & Warden; upper door hides rear sniper.
  {door:[473,141],props:[['pipe',79,184],['bottle',232,184],['wrench',467,141]],valve:[269,166]},
 ];
 export function createEnv(room:number):RoomEnv{
@@ -71,11 +73,21 @@ const STEAM_LIFE=240;
 export function isSteamObscured(s:CombatState,x:number,y:number):boolean{
  return !!s.env?.valves.some(v=>v.steamTicks>0&&((x-v.x-3)/46)**2+((y-v.y+6)/32)**2<=1);
 }
-function noise(s:CombatState,x:number,y:number,radius:number){
+function noise(s:CombatState,x:number,y:number,radius:number,alarming=false){
  const n=s.env.noises;if(n.length>=8)n.shift();n.push({x,y,age:0,radius});
  let best:CombatGuard|undefined,dist=radius;
- for(const g of s.guards){if((g.mode!=='patrol'&&g.mode!=='investigate')||g.stunTicks>0)continue;const d=Math.hypot(g.x-x,g.y-13-y);if(d<dist){best=g;dist=d}}
- if(best){best.mode='investigate';best.lastX=x;best.facing=sign(x-best.x,best.facing);best.alert=Math.max(best.alert,39);best.lookDelay=6;best.timer=105;}
+ for(const g of s.guards){
+  if(g.mode==='down'||g.stunTicks>0)continue;
+  const d=Math.hypot(g.x-x,g.y-13-y);
+  if(d>=radius)continue;
+  if(alarming&&(g.mode==='patrol'||g.mode==='investigate')&&d<radius*.78){
+   g.mode='alert';g.lastX=x;g.facing=sign(x-g.x,g.facing);g.alert=100;g.timer=6;
+   s.alarmed=true;
+   continue;
+  }
+  if((g.mode==='patrol'||g.mode==='investigate')&&d<dist){best=g;dist=d}
+ }
+ if(best){best.mode='investigate';best.lastX=x;best.facing=sign(x-best.x,best.facing);best.alert=Math.max(best.alert,45);best.lookDelay=6;best.timer=105;}
 }
 function swingTouches(s:CombatState,x:number,y:number,radius:number){
  const p=s.player,live=p.attackPhase==='active';
@@ -119,9 +131,13 @@ function propImpact(s:CombatState,q:EnvProp,dt:number,out:CombatEvent[]){
   if(guard){
    const block=guard.kind==='warden'&&guard.facing===-dir&&y>guard.y-18&&guard.shieldOpenTicks<=0;
    if(block)out.push({type:'block',id:guard.id,x,y,dx:dir,dy:0,facing:dir});
-   else{applyGuardImpulse(s,guard,dir*2.45,-1.7,{stun:120,openShield:true});out.push({type:'prop-hit',x,y,id:guard.id,dx:dir,dy:0,facing:dir});}
+   else{
+    const stun=s.chip==='quiet'?150:120;
+    applyGuardImpulse(s,guard,dir*2.75,-1.8,{stun,openShield:true});
+    out.push({type:'prop-hit',x,y,id:guard.id,dx:dir,dy:0,facing:dir});
+   }
   }
-  out.push({type:'prop-break',x,y,id:q.id,facing:dir});noise(s,x,y,q.kind==='bottle'?116:106);
+  out.push({type:'prop-break',x,y,id:q.id,facing:dir});noise(s,x,y,q.kind==='bottle'?136:120,false);
  }else{q.x=nx;q.y=ny;q.vy+=.070*dt;}
 }
 function settleProp(s:CombatState,q:EnvProp,dt:number){
@@ -133,7 +149,7 @@ function settleProp(s:CombatState,q:EnvProp,dt:number){
 }
 function launchDoor(s:CombatState,d:EnvDoor,side:Facing,out:CombatEvent[]){
  d.state='flying';d.dir=side;d.age=0;
- out.push({type:'door-breach',x:d.x,y:d.y-18,id:d.id,facing:side,dx:side,dy:0});noise(s,d.x,d.y-14,96);
+ out.push({type:'door-breach',x:d.x,y:d.y-18,id:d.id,facing:side,dx:side,dy:0});noise(s,d.x,d.y-14,175,true);
 }
 /** A heavy pulse may tear down a closed leaf, never a door behind a nearer
  * crate, solid wall or actor. Pellets hitting the same leaf emit one breach. */

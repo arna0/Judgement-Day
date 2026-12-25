@@ -30,9 +30,9 @@ const mkDrop=(s:CombatState,kind:CombatWeaponKind,ammo:number,x:number,y:number,
   skipCover:COMBAT_ROOMS[s.room].cover.findIndex(b=>x>=b.x-2&&x<=b.x+b.w+2&&y>=b.y-2&&y<=b.y+b.h+2)};
  s.weapons.push(q);return q;
 };
-// The relay marksman carries the heavier pickup: taking his kit on floor three
-// is a genuine way to counter the optional shield reserve, not a debug-only setup.
-export const guardArmament=(g:CombatGuard):CombatWeaponKind=>g.kind==='warden'||g.id==='relay-02'?'shotgun':g.kind==='marksman'?'smg':'pistol';
+// Marksmen carry heavy punchy pickups: taking a shotgun or SMG mid-fight
+// lets you breach doors, shatter shields, and carry momentum into the next room.
+export const guardArmament=(g:CombatGuard):CombatWeaponKind=>g.kind==='warden'||g.id==='relay-02'||g.id==='boiler-03'?'shotgun':g.kind==='marksman'?'smg':'pistol';
 export function dropGuardWeapon(s:CombatState,g:CombatGuard,dx:number,out:CombatEvent[]){
  // Only finishGuard invokes this, on the alive → terminal edge. No duplication on restore.
  const kind=guardArmament(g);

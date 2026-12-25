@@ -37,6 +37,7 @@ test('wall-splat is a swept single impact: glued corpses never hammer the wall o
 test('contact domino passes down a row, not through a closed door or across decks, and does not count as a takedown',()=>{
  for(const block of ['none','door','above'] as const){
   const s=room(2),d=s.env.doors[0],a=at(s.guards[0],d.x-19),b=at(s.guards[1],d.x+9,block==='above'?118:184),out:CombatEvent[]=[];
+  s.guards=[a,b];
   d.state=block==='door'?'closed':'open';const goal=combatTotals(s);
   if(block==='none')s.guards.push({...b,id:'after-b',x:b.x+21,body:undefined});
   applyGuardImpulse(s,a,5.8,-1.9,{stun:122});for(let i=0;i<54;i++)stepGuardBodies(s,1,out);

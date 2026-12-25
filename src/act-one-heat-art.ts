@@ -153,7 +153,7 @@ export function paintActOneRoom(c:Pen,index:number,room:ActOneRoomArt,camera:num
  const id=Math.round(clamp(index,0,3)),p=rooms[id],w=Math.max(384,Math.round(room.width)),cam=Math.round(clamp(camera,0,w-384)),t=reduce?0:Math.floor(tick);
  c.save();c.imageSmoothingEnabled=false;
  // Caveat: dimensions/exit are part of the cache key so an editor can move the door without stale art.
- staticStrip(c,`a1-heat-${id}:${w}:${room.floor}:${room.exitX}`,w,216,cam,g=>{backdrop(g,w,p);[sluice,watch,switchroom,boiler][id](g,w,p);hatch(g,room.exitX,room.floor,p,id);floor(g,w,room.floor,p,id);});
+ staticStrip(c,`a1-heat-${id}:${w}:${room.floor}:${room.exitX}`,w,216,cam,g=>{backdrop(g,w,p);[sluice,watch,switchroom,boiler][id](g,w,p);g.save();g.globalAlpha=.24;r(g,'#070a14',0,25,w,room.floor-25);g.restore();hatch(g,room.exitX,room.floor,p,id);floor(g,w,room.floor,p,id);});
  c.translate(-cam,0);
  if(!reduce){if(id===0){steam(c,191,166,t);steam(c,95,125,t*.8+5);}if(id===3)steam(c,447,113,t*.7);if(id===1){for(let j=0;j<4;j++){const x=34+j*157;if(x+35<cam||x>cam+384)continue;r(c,'#41586b',x+3,80+mod(Math.floor(t/11)+j*3,11),18,1);}}}
  for(let i=0;i<room.platforms.length;i++){const q=room.platforms[i];if(q.x+q.w>=cam-3&&q.x<cam+386)platform(c,q,p,i);}

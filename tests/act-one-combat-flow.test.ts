@@ -16,7 +16,7 @@ test('omnidirectional attack impulse, locked aim, raised target, and no repeat o
 test('a whiff can chain on the first recovery frame, never during the three active frames; a confirmed impact buffers an earlier fresh edge',()=>{
  const a=arena(),when:number[]=[];
  for(let t=0;t<35;t++){const e=stepCombat(a,{attack:t%2===0,aimX:1,aimY:0});if(e.some(v=>v.type==='attack'))when.push(t)}
- assert.deepEqual(when,[0,4,8,12,16,20,24,28,32]);const s=createCombat('force'),g=s.guards[0];s.player.x=g.x-20;
+ assert.deepEqual(when,[0,4,8,12,16,20,24,28,32]);const s=createCombat('force'),g=s.guards[0];s.guards=[g];s.env.doors[0].state='open';s.player.x=g.x-20;
  stepCombat(s,{attack:true});let t=1;while(t++<7&&!stepCombat(s,{}).some(e=>e.kind==='kill')){}
  assert.equal(g.mode,'down');assert.equal(s.player.attackCooldown,0);
  const combo=[...stepCombat(s,{attack:true,aimX:0,aimY:-1}),...frames(s,8)];assert.ok(combo.some(e=>e.type==='attack'&&e.dy===-1));
@@ -31,7 +31,8 @@ test('a directed deflect follows the cursor during the strike; chrono widens it 
   const hit=sample(chip,0,false);assert.ok(hit.e.some(e=>e.type==='parry'));assert.ok(hit.b.reflected);
   assert.ok(Math.abs(hit.b.vx/hit.b.vy+.75)<.001);assert.equal(hit.s.hitStopTicks,5);
   assert.ok(!sample(chip,0,false,true).e.some(e=>e.type==='parry'));
-  assert.ok(!sample(chip,4,false).e.some(e=>e.type==='parry'));assert.ok(sample(chip,4,true).e.some(e=>e.type==='parry'));
+  assert.equal(sample(chip,4,false).e.some(e=>e.type==='parry'),chip==='quiet');
+  assert.ok(sample(chip,4,true).e.some(e=>e.type==='parry'));
  }
 });
 test('wall-slide caps descent at a visible interior rib; wall jump sends the actor away',()=>{

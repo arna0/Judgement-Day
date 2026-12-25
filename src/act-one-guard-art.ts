@@ -126,5 +126,9 @@ export function paintGuard(c:Pen,g:CombatGuard,camera:number,worldTick:number,re
   r(c,steel,hx,hy-2,7,1);r(c,warning?'#fff3dd':p.mark,hx+6,hy-1,2,1);
  }
  if(g.mode==='investigate'){const k=reduced?0:Math.floor(worldTick/24)%2;r(c,'#dec18c',-2,-40-k,3,1);r(c,'#dec18c',0,-39-k,1,1);r(c,'#dec18c',-1,-37-k,1,1)}
+ else if(warning||g.mode==='alert'){
+  const bob=reduced?0:Math.floor(worldTick/10)%2,col=warning?'#ff5c6c':'#f4be6a';
+  r(c,'#0d101c',-2,-43-bob,4,7);r(c,col,-1,-42-bob,2,3);r(c,col,-1,-38-bob,2,1);
+ }
  c.restore();
 }

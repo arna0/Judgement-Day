@@ -71,17 +71,17 @@ test('a quick exchange prefers a loaded pickup to a closer empty one, retains ol
  assert.equal(s.weapons.filter(q=>q.ammo===0).length,2);assert.ok(!s.weapons.some(q=>q.id==='loaded'));
  const z=rehydrateCombat(JSON.parse(JSON.stringify(s)));run(s,12,{right:true});run(z,12,{right:true});assert.deepEqual(s,z);
 });
-test('known chip outcome applies to friendly pulses, without pretending they are parries or counting a victim twice',()=>{
- for(const chip of ['quiet','force'] as const){const s=arena(chip),g=s.guards[0];g.x=s.player.x+28;g.facing=1;
+test('firearms are always lethal regardless of chip, while parries and CQC honor quiet restraint',()=>{
+ for(const chip of ['quiet','force'] as const){const s=arena(chip),g=s.guards[0];s.guards=[g];g.x=s.player.x+28;g.facing=1;
   // Five overlapping pellets are a single close shotgun strike on this actor.
   s.player.weapon={kind:'shotgun',ammo:4,cooldown:0};const out=[...stepCombat(s,{attack:true,aimX:1,aimY:0}),...run(s,25)];
   const hits=out.filter(e=>e.type==='hit');assert.equal(hits.length,1);assert.equal(hits[0].via,'fire');assert.equal(hits[0].weapon,'shotgun');assert.equal(hits[0].pointBlank,true);
-  assert.equal(out.filter(e=>e.type==='weapon-drop').length,1);assert.equal(g.defeat,chip==='quiet'?'ko':'kill');
+  assert.equal(out.filter(e=>e.type==='weapon-drop').length,1);assert.equal(g.defeat,'kill');
  }
 });
 test('the switchboard marksman supplies a usable shotgun, which breaches a physical door, draws one reserve, and defeats a frontal shield over distinct volleys',()=>{
  const s=arena('quiet');s.status='exit';advanceCombatRoom(s);s.status='exit';advanceCombatRoom(s);
- const g=s.guards.find(v=>v.id==='relay-02')!,p=s.player,d=s.env.doors[0];p.x=g.x+19;p.facing=-1;g.facing=-1;
+ const g=s.guards.find(v=>v.id==='relay-02')!,p=s.player,d=s.env.doors[0];s.guards=[s.guards[0],g];p.x=g.x+19;p.facing=-1;g.facing=-1;
  const take=[...stepCombat(s,{attack:true,aimX:-1,aimY:0}),...run(s,17)];assert.ok(take.some(e=>e.type==='weapon-drop'&&e.weapon==='shotgun'));
  // The scripted positions isolate contacts; every action below uses the ordinary controller.
  const q=s.weapons.find(q=>q.kind==='shotgun')!;p.x=q.x;p.y=184;p.vx=p.vy=0;p.grounded=true;
@@ -95,16 +95,17 @@ test('the switchboard marksman supplies a usable shotgun, which breaches a physi
   w.x=373;w.y=184;w.facing=-1;w.mode='windup';w.timer=80;w.stunTicks=0;w.body=undefined;
   p.x=w.x-23;p.y=w.y;p.vx=p.vy=0;p.grounded=true;
   const out=[...edges(s,{attack:true,aimX:1,aimY:0}),...run(s,33)];const hits=out.filter(e=>e.type==='hit'&&e.id===w.id);
-  assert.equal(hits.length,1);assert.equal(hits[0].kind,wave?'ko':'plate');assert.equal(hits[0].weapon,'shotgun');
+  assert.equal(hits.length,1);assert.equal(hits[0].kind,wave?'kill':'plate');assert.equal(hits[0].weapon,'shotgun');
  }
  assert.equal(s.guards.filter(v=>v.id==='relay-shield').length,1);
 });
-test('receivers cannot be picked or struck through an unbroken partition; empty clicks do not erase a held gun',()=>{
+test('receivers cannot be picked or struck through an unbroken partition; attacking with an empty gun auto-throws it to free melee/parry',()=>{
  const s=arena(),p=s.player,d=s.env.doors[0];d.state='closed';p.x=d.x-12;
  p.weapon={kind:'pistol',ammo:0,cooldown:0};s.weapons=[{id:'beyond',kind:'smg',ammo:8,x:d.x+7,y:d.y-6,state:'loose',vx:0,vy:0,age:0,angle:0,spin:0,bounces:0,settled:true,skipCover:-1}];
- assert.ok(stepCombat(s,{attack:true}).some(e=>e.type==='weapon-empty'));assert.equal(p.weapon.kind,'pistol');
- const g=s.guards[0];g.x=d.x+14;const out=[...edges(s,{throw:true,aimX:1,aimY:0}),...run(s,35)];
- assert.equal(g.stunTicks,0);assert.equal(out.filter(e=>e.type==='weapon-stun').length,0);assert.equal(d.state,'closed');
+ const g=s.guards[0];g.x=d.x+14;
+ const out=[...stepCombat(s,{attack:true,aimX:1,aimY:0}),...run(s,35)];
+ assert.ok(out.some(e=>e.type==='weapon-empty'));assert.ok(out.some(e=>e.type==='weapon-throw'));
+ assert.equal(p.weapon,null);assert.equal(g.stunTicks,0);assert.equal(out.filter(e=>e.type==='weapon-stun').length,0);assert.equal(d.state,'closed');
 });
 test('an assisted melee direction never bends a cursor-directed return',()=>{
  const s=arena(),p=s.player,g=s.guards[0];g.x=p.x+56;g.y=p.y-12;

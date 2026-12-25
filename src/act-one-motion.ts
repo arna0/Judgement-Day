@@ -20,7 +20,7 @@ export function combatMotionHeight(p:CombatPlayer){return p.dashTicks>0?15:p.cro
 const face=(n:number):Facing=>n<0?-1:1;
 const toward=(n:number,target:number,amount:number)=>n<target?Math.min(n+amount,target):Math.max(n-amount,target);
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(n,b));
-const RUN=2.27,SLIDE=5.75,GRAVITY=.25;
+const RUN=2.27,SLIDE=5.85,GRAVITY=.25;
 type Input=Partial<CombatInput>;
 type ActionFrame=(s:CombatState,i:Input,out:CombatEvent[])=>void;
 function hint(s:CombatState,id:'crouch'|'dash',out:CombatEvent[]){
@@ -101,7 +101,8 @@ export function moveActOnePlayer(s:CombatState,i:Input,out:CombatEvent[],actionF
   if(dir&&dir!==face(m.momentum)){m.momentum=0;p.vx=toward(p.vx,RUN*dir,.68)}
   else{p.vx=m.momentum;m.momentum*=.994}
  }else if(!p.wallKick){
-  p.vx=toward(p.vx,dir*(p.crouched?.78:RUN),m.skid?.8:p.grounded?.62:.29);
+  const flowBoost=(s.chain??0)>=2?1.12:(s.chain??0)===1?1.05:1;
+  p.vx=toward(p.vx,dir*(p.crouched?.84:RUN*flowBoost),m.skid?.82:p.grounded?.68:.34);
  }
  p.attackBoost=0;actionFrame(s,i,out);
  const lunge=p.attackBoost||0,side=horizontal(p,r,p.vx+p.attackX*lunge,dir||p.vx);

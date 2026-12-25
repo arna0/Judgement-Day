@@ -103,3 +103,8 @@
 /* Heat-only objective and inventory are quiet instrument labels, not floating world cards. */
 .a1-in-combat .a1-goal{top:16%;max-width:38%;font-size:.76em;background:none;border:0;padding:0;text-align:right;color:#becbd0;text-shadow:1px 1px #080d17}
 .a1-in-combat .a1-hand{background:none;border:0;padding:0 .15em;color:#e0cba9;text-shadow:1px 1px #080d17;white-space:nowrap}
+.a1-chain{position:absolute;left:3%;top:23%;margin:0;padding:.18em .48em;background:#102438eb;border-left:2px solid #59f0f4;color:#b8feff;font-weight:800;font-size:.82em;letter-spacing:.08em;text-shadow:0 0 8px #26dce880}
+.a1-threats{position:absolute;right:3%;bottom:3%;margin:0;padding:.22em .52em;background:#09101dd8;border-right:2px solid #d97178;color:#f1c4c7;font-size:.74em;letter-spacing:.05em}
+.a1-threats.is-clear{border-color:#68dcb8;color:#b7f5e1}
+.a1-glyph-label{position:absolute;transform:translate(-50%,-100%);margin:0;padding:.14em .42em;background:#0a111ee0;border-bottom:1px solid #d4b07d;color:#ffe4b8;font-size:.7em;white-space:nowrap;text-shadow:1px 1px #060910}
+.a1-paper.is-implant{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:min(76%,38em);max-height:82%}

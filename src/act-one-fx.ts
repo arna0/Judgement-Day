@@ -267,8 +267,12 @@ type Source = AudioBufferSourceNode|OscillatorNode;
 type RunningVoice = {source:Source; envelope:GainNode; tone?:BiquadFilterNode;rewind?:boolean};
 const MASTER=.32;
 type BedMotor={wave:OscillatorNode;gain:GainNode;step:number};
-export type ActOneAmbience={lamp?:boolean;drone?:number;rain?:number;tape?:number;paused?:boolean;clockMs?:number};
+export type ActOneAmbience={lamp?:boolean;drone?:number;rain?:number;tape?:number;combat?:number;paused?:boolean;clockMs?:number};
 const BEDS={lamp:{type:'triangle',hz:51,volume:.048},drone:{type:'sine',hz:104,volume:.092},synapse:{type:'triangle',hz:91,volume:.050}} as const;
+// 128 BPM dark synth bassline (D minor industrial pulse, 16th-note grid).
+const SYNTH_BASS=[73.42,73.42,87.31,73.42,98.0,87.31,110.0,98.0,73.42,73.42,58.27,65.41,73.42,87.31,82.41,65.41] as const;
+const SYNTH_LEAD=[293.66,0,349.23,0,329.63,0,261.63,293.66,293.66,0,440.0,0,392.0,349.23,329.63,0] as const;
+const SYNTH_STEP_MS=60_000/128/4;
 const audioFinite=(v:number)=>Number.isFinite(v)?clamp01(v):0;
 /** Entirely local synthesized cassette foley. No fetch, no ambient autoplay and no effect on gameplay. */
 export class ActOneAudio {
@@ -283,6 +287,9 @@ export class ActOneAudio {
   private paused=false;
   private sceneClock=0;
   private nextBeat=0;
+  private combatLevel=0;
+  private synthNext=0;
+  private synthStep=0;
   private comboTick=-1000;
   private comboRun=0;
   private levels={lamp:0,drone:0,synapse:0,rain:0,tape:0};
@@ -343,10 +350,41 @@ export class ActOneAudio {
     if(pause!==this.paused){this.paused=pause;
       if(pause){this.queued=null;this.silence();}this.remix();
     }
-    if(Number.isFinite(o.clockMs)){if(o.clockMs!<this.sceneClock)this.nextBeat=o.clockMs!;this.sceneClock=o.clockMs!;}
+    if(Number.isFinite(o.clockMs)){
+      if(o.clockMs!<this.sceneClock){this.nextBeat=o.clockMs!;this.synthNext=o.clockMs!;}
+      this.sceneClock=o.clockMs!;
+    }
+    const nextCombat=Number.isFinite(o.combat)?clamp(Math.round(o.combat!),0,3):0;
+    if(nextCombat>0&&this.combatLevel===0){this.synthNext=this.sceneClock;this.synthStep=0;}
+    this.combatLevel=nextCombat;
     this.levels.lamp=o.lamp?1:0;this.levels.drone=audioFinite(o.drone??0);
     this.levels.rain=audioFinite(o.rain??0);this.levels.tape=audioFinite(o.tape??0);
-    this.updateBeds();this.heart();
+    this.updateBeds();this.heart();this.pulseSynth();
+  }
+  private pulseSynth():void{
+    if(this.combatLevel<=0||this.sceneClock<this.synthNext||!this.armed||!this.context||!this.mix||
+      this.context.state!=='running'||this.muted||this.paused||this.volume<=0||this.voices.size>14)return;
+    const stepMs=this.slowed?SYNTH_STEP_MS*2.1:SYNTH_STEP_MS;
+    this.synthNext=this.sceneClock+stepMs;
+    const i=this.synthStep++&15,intense=this.combatLevel>=2,peak=this.combatLevel>=3;
+    const pitch=this.slowed?.75:1;
+    try{
+      // Driving sub-bassline on 8ths (stalking) or 16ths (alert/chain).
+      if(intense||i%2===0){
+        const hz=SYNTH_BASS[i]*pitch;
+        this.sound(0,intense?.095:.14,intense?.078:.058,hz*1.01,hz*.99,'sawtooth',.005);
+      }
+      // Four-on-the-floor punchy industrial kick.
+      if(i%4===0)this.sound(0,.11,intense?.125:.085,126*pitch,41*pitch,'sine',.003);
+      // Filtered hat ticks on offbeats; crisp snare snap on beats 2 & 4 during heat.
+      if(intense&&i%2===1)this.sound(0,.032,.036,5200,2600,'noise',.002);
+      if(intense&&(i===4||i===12))this.sound(0,.075,.075,1800,520,'noise',.003);
+      // Gritty synthwave lead arp when chaining kills/parries!
+      if(peak&&SYNTH_LEAD[i]>0){
+        const lhz=SYNTH_LEAD[i]*pitch;
+        this.sound(0,.105,.046,lhz,lhz*.996,'triangle',.006);
+      }
+    }catch{/* optional physical output */}
   }
   private heart():void{
     if(!this.slowed||this.sceneClock<this.nextBeat||!this.armed||!this.context||!this.mix||

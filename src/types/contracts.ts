@@ -13,13 +13,14 @@ export type SecurityPanelVisual={x:number;y:number;progress:number;disabled:bool
  * Scene/portrait contracts above deliberately stay unchanged. */
 export const DEEP_COMBAT_TUNING=Object.freeze({
  frameMs:1000/60,coyoteFrames:5,jumpBufferFrames:7,runStartFrames:4,skidFrames:5,
- slideFrames:13,slideInvulnerableFrames:12,slideCooldownFrames:21,
+ slideFrames:13,slideInvulnerableFrames:8,slideCooldownFrames:32,
  attackStartupFrames:1,attackActiveFrames:3,attackRecoveryFrames:5,
- lungeDistance:48,lungeAssistMin:45,lungeAssistMax:65,lungeAssistAngle:25,
- rangedTellFrames:19,meleeTellFrames:17,parryFreezeFrames:5,clashFreezeFrames:5,
- reboundFrames:6,reboundSpeed:4.35,
- takedownFrames:13,dominoStunFrames:90,throwWeaponStunFrames:150,
- rewindFrames:54,rewindSkipFrames:18,interactGlyphSize:11,interactGlyphRange:28,
+ lungeDistance:48,forceLungeBonus:10,lungeAssistMin:40,lungeAssistMax:68,lungeAssistAngle:28,
+ rangedTellFrames:16,meleeTellFrames:14,parryFreezeFrames:5,clashFreezeFrames:5,
+ reboundFrames:7,reboundSpeed:4.5,
+ takedownFrames:11,dominoStunFrames:90,throwWeaponStunFrames:150,
+ flowWindowFrames:180,flowChronoRefill:28,
+ rewindFrames:44,rewindFastFrames:16,rewindSkipFrames:10,interactGlyphSize:11,interactGlyphRange:28,
 });
 export type PlayerMotionState='IDLE'|'RUN_START'|'RUN'|'SKID'|'ANTICIPATION'|'ASCENT'|'APEX'|'FALL'|'LAND'|'WALL_SLIDE'|'WALL_JUMP'|'SLIDE_DASH'|'ATTACK'|'RECOVERY'|'TAKEDOWN';
 export type CombatAttackPhase='idle'|'startup'|'active'|'recovery';

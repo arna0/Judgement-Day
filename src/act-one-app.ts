@@ -3,7 +3,7 @@ import {drawHeavyMarat,type HeavyPose} from './heavy-marat.ts';
 import {drawCharacter} from './characters.ts';
 import {drawWorldPortrait} from './world-portraits.ts';
 import {ACT1_STREET,paintActOneStreet,paintActOneRoom,paintActOnePrologue} from './act-one-scenes.ts';
-import {createCombat,rehydrateCombat,stepCombat,advanceCombatRoom,retryCombat,combatTotals,combatExitHint,combatInteraction,combatWeaponTarget,combatTakedownTarget,combatCameraX,cameraFocusX,combatNoiseRadius,COMBAT_ROOMS,type CombatState,type CombatInput} from './act-one-combat.ts';
+import {createCombat,rehydrateCombat,stepCombat,advanceCombatRoom,retryCombat,combatTotals,combatExitHint,combatInteraction,combatWeaponTarget,combatTakedownTarget,combatCameraX,cameraFocusX,combatNoiseRadius,remainingThreats,canExitCombat,COMBAT_ROOMS,type CombatState,type CombatInput} from './act-one-combat.ts';
 import {pointOnFrame,aimAtPoint,keyboardDirection,type AimPoint} from './act-one-aim.ts';
 import {environmentPrompt} from './act-one-env.ts';
 import {deepHeroPose} from './act-one-motion.ts';
@@ -23,7 +23,7 @@ import {createActOneAftermath,resetActOneAftermath,stepActOneAftermath,paintActO
 import {paintActOneFx,actOneBlastWarmth,ActOneAudio,isActOneFxCue} from './act-one-fx.ts';
 
 type Chip='quiet'|'force';
-type Chapter='prologue'|'intro'|'interrupt'|'implant'|'street'|'talk'|'door'|'heat'|'memory'|'rewind'|'escape'|'review'|'protocol';
+type Chapter='prologue'|'intro'|'interrupt'|'implant'|'street'|'talk'|'door'|'heat'|'memory'|'rewind'|'replay'|'escape'|'review'|'protocol';
 type Choice={id:string;label:string;tone?:string;pick:()=>void};
 type Line=story.A1Line;
 type Job='left'|'right'|'jump'|'crouch'|'dash'|'attack'|'chrono'|'interact'|'throw';
@@ -31,7 +31,7 @@ const W=384,H=216,dt=1000/60;
 const clamp=(x:number,a:number,b:number)=>Math.max(a,Math.min(b,x));
 const safe=(v:unknown,f:number)=>Number.isFinite(v)?Number(v):f;
 const keymap:Record<string,Job>={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',Space:'jump',KeyS:'crouch',ArrowDown:'crouch',ShiftLeft:'chrono',ShiftRight:'chrono',KeyQ:'dash',KeyF:'throw',KeyJ:'attack',KeyK:'chrono',KeyE:'interact'};
-const names={prologue:'Пролог',intro:'Допрос',interrupt:'Допрос',implant:'Медкарта',street:'У киоска',talk:'Воспоминание',door:'Служебный вход',heat:'Тепло',memory:'Личная память',rewind:'Перемотка',escape:'Переулок',review:'Сверка',protocol:'Протокол'};
+const names={prologue:'Пролог',intro:'Допрос',interrupt:'Допрос',implant:'Медкарта',street:'У киоска',talk:'Воспоминание',door:'Служебный вход',heat:'Тепло',memory:'Личная память',rewind:'Перемотка',replay:'Повтор 1×',escape:'Переулок',review:'Сверка',protocol:'Протокол'};
 const reduceQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const chapterClue=story.storyMarkers.log.title;
 const drawRect=(c:CanvasRenderingContext2D,col:string,x:number,y:number,w:number,h:number)=>{c.fillStyle=col;c.fillRect(Math.round(x),Math.round(y),w,h)};
@@ -46,9 +46,12 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   <header class="a1-top" id="a1-top"><div class="a1-tape"><b id="a1-rec">◉ REC</b> TAPE 01 <time id="a1-time">00:00</time></div><button type="button" id="a1-dossier" aria-expanded="false">TAB · ДЕЛО</button></header>
   <p id="a1-room" class="a1-room"></p><p id="a1-goal" class="a1-goal" role="status"></p>
   <div id="a1-charge" class="a1-charge" hidden><span id="a1-charge-name">[Shift] ХРОНО</span><progress max="100" value="100" aria-label="Заряд Хроно"></progress></div>
+  <p id="a1-chain" class="a1-chain" hidden></p>
+  <p id="a1-threats" class="a1-threats" hidden></p>
   <div id="a1-thought" class="a1-thought" hidden role="status"><span id="a1-thought-kicker"></span><p id="a1-thought-text"></p></div>
   <p id="a1-mark" class="a1-mark" hidden></p>
   <p id="a1-hand" class="a1-hand" hidden></p>
+  <p id="a1-glyph-label" class="a1-glyph-label" hidden></p>
   <p id="a1-cue" class="a1-cue" hidden><kbd>E</kbd> <span></span></p>
   <span id="a1-action-text" class="a1-sr" role="status"></span>
   <div id="a1-caption" class="a1-caption" hidden><p id="a1-caption-kicker"></p><p id="a1-caption-line"></p><button type="button" id="a1-sound-start" aria-label="Включить звук, не пропуская пролог">◖)) Звук</button><button type="button" id="a1-caption-next">Пропустить · Enter</button></div>
@@ -92,6 +95,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  let previous=performance.now(),acc=0;
  let lastShot='wide_room';
  const exposure=createActOneExposure(),view=createCombatView();let lastGlyph:KeyTarget|null=null;
+ let replayBase:CombatState|null=null,replayLog:Partial<CombatInput>[]=[],replayState:CombatState|null=null,replayAt=0;
  let chronoAt=-10000,chronoX=0,chronoY=0;
  const sound=new ActOneAudio(),aftermath=createActOneAftermath();let lastChrono=false,chronoBlend=0,lastAmbience='',lastAmbienceTick=-10,idleSince=0,waterAt=-500,streetDir=0;
  let streetGait=0,streetCreep=0,streetBrake=-100,streetLand=-100,streetRunning=false;
@@ -137,11 +141,13 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  }
  function advance(){
   if(lock)return;
-  if(chapter==='rewind'){if(age>=DEEP.rewindSkipFrames)finishRewind();return}
+  if(chapter==='replay'){exitReplay();return}
+  if(chapter==='door'){if(age>=18)roomStart();return}
+  if(chapter==='rewind'){const minSkip=combat&&combat.slips>2?4:DEEP.rewindSkipFrames;if(age>=minSkip)finishRewind();return}
   if(chapter==='prologue'){startIntro();return}
   if(current[lineAt]&&!lineState().complete){instant=true;return}
   if(choices.length)return;
-  if(chapter==='escape'){if(age>=210)startReview();return}
+  if(chapter==='escape'){if(age>=150)startReview();return}
   if(!current.length||!['intro','talk','rewind','review'].includes(chapter))return;
   if(current[lineAt]?.direction==='turn-off-recorder'&&(tick-lineStart)*dt<(reduced?20:460))return;
   if(getActOneCutDirection(current[lineAt],lineAt).action==='remove_glasses')glassesOff=true;
@@ -176,11 +182,25 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  }
  function finishRewind(){
   if(chapter!=='rewind'||!combat)return;
-  current=[];sound.stopRewind();retryCombat(combat);roomStart();const [q,r]=story.retryLines(lastRetry);thought(q.text,r.text,310);
+  const silent=combat.slips>2;
+  current=[];sound.stopRewind();retryCombat(combat);roomStart();
+  if(!silent){const [q,r]=story.retryLines(lastRetry);thought(q.text,r.text,220);}
+ }
+ function startTapeReplay(){
+  if(!combat||!replayBase||replayLog.length<5)return;
+  replayState=rehydrateCombat(sameJSON(replayBase));replayAt=0;
+  resetActOneAftermath(aftermath);resetActOneExposure(exposure);
+  Object.assign(view,createCombatView());effect('rec');jumpTo('replay');
+ }
+ function exitReplay(){
+  if(chapter!=='replay')return;
+  replayState=null;replayAt=0;resetActOneExposure(exposure);Object.assign(view,createCombatView());
+  jumpTo('heat');
  }
  function roomStart(){
   resetActOneAftermath(aftermath);resetActOneExposure(exposure);chronoAt=-10000;chronoBlend=0;
   if(fxEvent==='rewind')fxEvent='';
+  replayBase=combat?sameJSON(combat):null;replayLog=[];replayState=null;replayAt=0;
   jumpTo('heat');Object.assign(view,createCombatView());lastGlyph=null;sound.resetCombo();store('heat');if(combat)message(COMBAT_ROOMS[combat.room].name,80);
  }
  type Hot={x:number;y:number;label:string;go:()=>void;alpha?:number};
@@ -239,7 +259,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
  function openPaper(required=false){
   clear();lock=true;el('dossier').setAttribute('aria-expanded','true');el('paper').hidden=false;el('paper-close').hidden=required||chapter==='protocol';
   const b=el('paper-buttons'),p=el('paper-content');b.replaceChildren();p.replaceChildren();
-  const final=chapter==='protocol';el('paper').classList.toggle('is-protocol',final);el('paper-title').textContent=final?'Протокол сеанса №1':required?'Медкарта · стартовый имплант':'Папка дела · Кассета I';
+  const final=chapter==='protocol';el('paper').classList.toggle('is-protocol',final);el('paper').classList.toggle('is-implant',required&&!final);el('paper-title').textContent=final?'Протокол сеанса №1':required?'Медкарта · стартовый имплант':'Папка дела · Кассета I';
   const stat=statOf();
   if(final){
    const result=story.protocol(stat,truth);
@@ -276,10 +296,10 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     if(combat&&chapter==='heat'){
      const guide=document.createElement('details');
      const title=document.createElement('summary');title.textContent='Памятка: узел «Тепло»';guide.append(title);
-     ptext(guide,'ЛКМ — выпад к курсору. J — по направлению WASD или стрелок. Попал или отбил импульс — следующий удар готов сразу.');
-     ptext(guide,'Shift / ПКМ — удерживай для Хроно ×¼. Q — подкат. На стене нажми прыжок повторно, чтобы оттолкнуться.');
-     ptext(guide,'Попал в воздухе или отбил импульс в прыжке? Нажми прыжок ещё раз в момент удара, чтобы оттолкнуться. После отражения сразу доступен новый подкат.');
-     ptext(guide,'E — открыть дверь или поднять предмет. F — бросить. Дверь можно выбить ударом или подкатом, а поворотный вентиль открывается ударом.');
+     ptext(guide,'ЛКМ — выпад к курсору. J — по направлению WASD или стрелок. Попал или отбил импульс — цепь +28% Хроно и сброс подката.');
+     ptext(guide,'Shift / ПКМ — удерживай для Хроно ×¼. Q — подкат. R — мгновенный рестарт комнаты. V после зачистки — повтор 1×.');
+     ptext(guide,'Пустой ствол на ЛКМ/J автоматически летит во врага. Огнестрел всегда летален; Тихий шаг требует сдержанности.');
+     ptext(guide,'E — открыть дверь, поднять предмет или выйти. F — бросить. Дверь можно выбить ударом/подкатом; вентиль срывается ударом.');
      p.append(guide);
     }
     if(combat&&chapter==='heat')button('Начать комнату заново',()=>{
@@ -330,7 +350,14 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
    if(/^Digit[123]$/.test(e.code)&&!e.repeat){e.preventDefault();const n=Number(e.code.slice(-1))-1;if(choices[n])choose(choices[n].id)}
    return;
   }
-  if(['prologue','intro','talk','escape','review','rewind'].includes(chapter)&&['Enter','Space','KeyE'].includes(e.code)&&!target?.closest('button')){
+  if(chapter==='replay'){e.preventDefault();if(!e.repeat)exitReplay();return}
+  if(e.code==='KeyR'&&!e.repeat&&combat&&(chapter==='heat'||chapter==='rewind')){
+   e.preventDefault();sound.stopRewind();effect('rewind');retryCombat(combat);roomStart();return;
+  }
+  if(e.code==='KeyV'&&!e.repeat&&combat&&chapter==='heat'&&remainingThreats(combat)===0&&replayLog.length>5){
+   e.preventDefault();startTapeReplay();return;
+  }
+  if(['prologue','intro','talk','door','escape','review','rewind'].includes(chapter)&&['Enter','Space','KeyE'].includes(e.code)&&!target?.closest('button')){
    e.preventDefault();if(!e.repeat)advance();return;
   }
   const j=keymap[e.code];
@@ -439,6 +466,7 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     keyboardDirection(Number(!!i.right)-Number(!!i.left),Number(!!i.crouch)-Number(heldUp()),p.facing);
    Object.assign(i,aim);
   }
+  if(replayLog.length<3600)replayLog.push({...i});
   const events=stepCombat(combat,i);
   stepCombatView(view,combat,tick,mouseReticle&&pointerLead?aimPoint:null,reduced,events);
   if(audit){for(const e of events){audit.push({...e,room:combat.room,at:tick,chrono:combat.chronoActive});if(audit.length>160)audit.shift()}}
@@ -458,7 +486,8 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     case 'charm':memorySubject='charm';effect('memory');current=story.interactionLines.flashback;choices=[];lineAt=0;jumpTo('memory');return;
     case 'slip':{
      effect('rewind');
-     lastRetry=Math.max(0,combat.slips-1);current=[story.retryLines(lastRetry)[0]];
+     lastRetry=Math.max(0,combat.slips-1);
+     current=combat.slips<=2?[story.retryLines(lastRetry)[0]]:[];
      choices=[];lineAt=0;complete=null;jumpTo('rewind');return;
     }
     case 'exit':
@@ -479,13 +508,23 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const i=HELD();
   if(i.left||i.right||i.jump||i.attack||i.dash||!(combat&&chapter==='heat'?combat.player.grounded:ground))idleSince=tick;
   if(chapter==='prologue'){
-   beat=Math.min(story.prologueCaptions.length-1,Math.floor(age/300));
-   if(age>=300*story.prologueCaptions.length)startIntro();
+   beat=Math.min(story.prologueCaptions.length-1,Math.floor(age/160));
+   if(age>=160*story.prologueCaptions.length)startIntro();
   }else if(chapter==='street')streetStep(i);
   else if(chapter==='door'&&age>=180){roomStart();}
   else if(chapter==='heat')heatStep(i);
-  else if(chapter==='memory'&&age*dt>=story.sceneTimes.memoryFlashMs){current=[];jumpTo('heat');thought('Марат / личная вещь',story.interactionLines.charm[0].text,240)}
-  else if(chapter==='rewind'&&age>=DEEP.rewindFrames)finishRewind();
+  else if(chapter==='replay'&&replayState){
+   const steps=replayState.chronoActive?4:1;
+   for(let k=0;k<steps;k++){
+    if(replayAt>=replayLog.length||replayState.status!=='playing'){exitReplay();break}
+    const re=stepCombat(replayState,replayLog[replayAt++]);
+    stepCombatView(view,replayState,tick,null,reduced,re);
+    const rr=COMBAT_ROOMS[replayState.room];
+    stepActOneAftermath(aftermath,{room:replayState.room,floor:rr.floor,clockMs:tick*dt,worldClockMs:replayState.worldTime*dt,chip:replayState.chip,events:re,reducedMotion:reduced,wallBounds:{left:0,right:rr.width},platforms:rr.platforms});
+    playActOneAftermathAudio(sound,re);
+   }
+  }else if(chapter==='memory'&&age*dt>=story.sceneTimes.memoryFlashMs){current=[];jumpTo('heat');thought('Марат / личная вещь',story.interactionLines.charm[0].text,240)}
+  else if(chapter==='rewind'&&age>=(combat&&combat.slips>2?DEEP.rewindFastFrames:DEEP.rewindFrames))finishRewind();
   else if(chapter==='escape'){if(age===180){fxEvent='blast';fxAt=tick}if(age*dt>=story.sceneTimes.escapeMs)startReview()}
   const chrono=chapter==='heat'&&!!combat?.chronoActive;
   chronoBlend=clamp(chronoBlend+(chrono?.13:-.15),0,1);
@@ -597,9 +636,9 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   let hot:Hot|null=null,camera=0;
   if(chapter==='prologue'){
    paintActOnePrologue(c,beat,tick,reduced);
-   if(age>=880&&age<900){
+   if(age>=460&&age<480){
     renderActOneCinematic(c,{direction:{shot:'wide_room'},elapsedMs:0,clockMs:tick*dt,tapeClockMs:elapsed*dt,recording:true,reduced});
-    paintFilterTapeIris(c,age-880,reduced);
+    paintFilterTapeIris(c,age-460,reduced);
    }
   }else if(chapter==='door'||chapter==='escape'){
    paintFilterTransition(c,{scene:chapter,age,clock:tick,chip,reduced,paintHero:(px,py,dir,motion)=>model(px,py,dir,motion,true,0)});
@@ -620,24 +659,28 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
     typing:!!item&&!lineState().complete,evidence:getActOneCutEvidence(item),letterTick:lineState().text.length,recording:!tapeStopped(),
     doctorGlassesOff:glassesOff,rewinding:chapter==='rewind',reduced,previousLetterbox});
    if(chapter==='intro'&&tick-irisAt<25)paintFilterTapeIris(c,tick-irisAt,reduced);
-  }else if(combat&&(chapter==='heat'||chapter==='talk'||chapter==='memory')){
-   const room=COMBAT_ROOMS[combat.room],p=combat.player;
-   const playing=chapter==='heat';if(playing&&view.room!==combat.room)stepCombatView(view,combat,tick,null,reduced,[]);
-   camera=playing?view.camera:combatCameraX(combat);
+  }else if((chapter==='replay'&&replayState)||(combat&&(chapter==='heat'||chapter==='talk'||chapter==='memory'))){
+   const sim=chapter==='replay'&&replayState?replayState:combat!;
+   const savedCombat=combat;combat=sim;
+   const room=COMBAT_ROOMS[sim.room],p=sim.player;
+   const playing=chapter==='heat'||chapter==='replay';if(playing&&view.room!==sim.room)stepCombatView(view,sim,tick,null,reduced,[]);
+   camera=playing?view.camera:combatCameraX(sim);
    const [dx,dy]=playing?[0,0]:actOneAftermathShake(aftermath,reduced);
    if(dx||dy)drawRect(c,'#07090e',0,0,W,H);
-   c.save();c.translate(dx,dy);paintActOneRoom(c,combat.room,room,camera,combat.worldTime,reduced);
-   paintCombatEnvironment(c,combat,camera,reduced);
+   c.save();c.translate(dx,dy);paintActOneRoom(c,sim.room,room,camera,sim.worldTime,reduced);
+   paintCombatEnvironment(c,sim,camera,reduced);
    paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,pass:'back'});
-   paintActOneDrones(c,combat.drones,combat.panel,camera,combat.worldTime,reduced);
+   paintActOneDrones(c,sim.drones,sim.panel,camera,sim.worldTime,reduced);
    actors(camera);
    const livePose=model(p.x-camera,p.y,p.facing,p.moveTicks,p.grounded,p.vy,p.dashTicks,p.attackTicks,p.crouched,true);
-   paintCombatEnvironmentFront(c,combat,camera,reduced);
-   paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,strike:{player:p,chip:combat.chip},pass:'front',
+   paintCombatEnvironmentFront(c,sim,camera,reduced);
+   paintActOneAftermath(c,aftermath,{cameraX:camera,clockMs:tick*dt,reducedMotion:reduced,strike:{player:p,chip:sim.chip},pass:'front',
     hero:{x:p.x,y:p.y,paint:(scratch,fx,fy)=>drawHeavyMarat(scratch,fx,fy,livePose)}});
    c.restore();
+   combat=savedCombat;
 
-   if(playing)lastGlyph=nearKeyGlyph(combat,combatGlyph(combat));
+   if(chapter==='heat')lastGlyph=nearKeyGlyph(sim,combatGlyph(sim));
+   else lastGlyph=null;
   }else{
    const approach=chapter==='talk'&&kioskAt>=0?(reduced?1:Math.min(1,(tick-kioskAt)/24)):0;
    camera=Math.floor(clamp((1-approach)*(x-150)+approach*(ACT1_STREET.ada-174),0,ACT1_STREET.width-W));
@@ -667,15 +710,27 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const cueTag=fxEvent==='door'?'rec':fxEvent;
   const chronoMs=(tick-chronoAt)*dt;
   paintActOneFx(c,{suppressCombatOverlay:chapter==='heat',chronoStart:chapter==='heat'&&chronoMs>=0&&chronoMs<320?{elapsedMs:chronoMs,x:chronoX-camera,y:chronoY}:undefined,clockMs:tick*dt,cue:isActOneFxCue(cueTag)?cueTag:undefined,elapsedMs:(tick-fxAt)*dt,chrono:!!combat?.chronoActive&&chapter==='heat',chronoBlend:chapter==='heat'?chronoBlend:0,reducedMotion:reduced,memorySubject,x:(combat?.player.x??x)-camera,y:combat?.player.y??y,facing:combat?.player.facing??facing});
-  if(chapter==='heat'&&!lock&&combat){
+  if((chapter==='heat'||chapter==='replay')&&!lock&&(chapter==='replay'?replayState:combat)){
+   const sim=chapter==='replay'&&replayState?replayState:combat!;
    // Effects and reticle are separate from the legible 11×11 key. Repeated renders do
    // not advance the presentation clock, even when a browser presents faster than 60 Hz.
-   for(const q of combat.projectiles)paintActOneTracer(c,{x:q.x-view.camera,y:q.y,vx:q.vx,vy:q.vy,reflected:q.reflected,chrono:combat.chronoActive,reducedMotion:reduced,readable:true});
+   for(const q of sim.projectiles)paintActOneTracer(c,{x:q.x-view.camera,y:q.y,vx:q.vx,vy:q.vy,reflected:q.reflected,chrono:sim.chronoActive&&chapter!=='replay',reducedMotion:reduced,readable:true});
    finishCombatFrame(c,view);
+   if(chapter==='replay'&&!reduced){
+    // Subtle Katana ZERO VHS security-playback scanline bar.
+    c.save();c.fillStyle='#96d8e0';c.globalAlpha=.09;for(let sy=0;sy<H;sy+=4)c.fillRect(0,sy,W,1);
+    const scanY=(tick*3)%H;c.globalAlpha=.16;c.fillRect(0,scanY,W,2);c.restore();
+   }
    if(lastGlyph){const at=viewPoint(lastGlyph,view);paintKeyGlyph(c,at.x,at.y,lastGlyph.key)}
-   if(tick<view.emptyUntil){const at=viewPoint({x:combat.player.x,y:combat.player.y-43},view);paintEmptyStamp(c,at.x,at.y)}
+   if(tick<view.emptyUntil){const at=viewPoint({x:sim.player.x,y:sim.player.y-43},view);paintEmptyStamp(c,at.x,at.y)}
   }else lastGlyph=null;
   setText(el('action-text'),lastGlyph?lastGlyph.key+': '+lastGlyph.label:'');
+  const gl=el('glyph-label');setHidden(gl,!lastGlyph||chapter!=='heat'||lock);
+  if(lastGlyph&&!gl.hidden){
+   const at=viewPoint(lastGlyph,view);
+   gl.style.left=clamp(at.x/W*100,10,90)+'%';gl.style.top=clamp((at.y-12)/H*100,8,88)+'%';
+   setText(gl,lastGlyph.label);
+  }
   const sight=chapter==='heat'&&!lock&&mouseReticle&&pointerLead&&!!aimPoint&&aimPoint.x>=5&&aimPoint.x<W-5&&aimPoint.y>=5&&aimPoint.y<H-5;
   game.classList.toggle('a1-sighted',sight);
   if(sight&&aimPoint){
@@ -697,15 +752,15 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const heat=chapter==='heat'&&!!combat&&!lock;
   game.classList.toggle('a1-in-combat',heat);game.classList.toggle('a1-rewind',chapter==='rewind');
   const cut=['prologue','door','escape','memory'].includes(chapter)||chapter==='talk'&&kioskAt>=0;
-  setText(el('rec'),tapeStopped()?'■ STOP':chapter==='rewind'?'◀ REW':'◉ REC');el('rec').classList.toggle('a1-stopped',tapeStopped());
-  setText(el('room'),label);setHidden(el('room'),cut);setHidden(el('top'),cut);
+  setText(el('rec'),tapeStopped()?'■ STOP':chapter==='rewind'?'◀ REW':chapter==='replay'?'▶ PLAY 1×':'◉ REC');el('rec').classList.toggle('a1-stopped',tapeStopped());
+  setText(el('room'),chapter==='replay'?'ПОВТОР 1× · ЛЮБАЯ КЛАВИША':label);setHidden(el('room'),cut);setHidden(el('top'),cut);
   const stopHold=current[lineAt]?.direction==='turn-off-recorder'?Math.max(0,(tick-cutAt)*dt-(reduced?0:420)):0;
   const counterMs=chapter==='rewind'&&!reduced?elapsed*dt-(tick-cutAt)*dt*3:elapsed*dt-stopHold;
   const seconds=Math.floor(Math.max(0,counterMs)/1000);setText(el('time'),String(Math.floor(seconds/3600)).padStart(2,'0')+':'+String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0'));
   const goal=chapter==='street'?(ada?'Найти фильтр: служебный вход в «Тепло».':'Найти Аду. Для глаза нужен фильтр.'):heat?(combat?.filterSeen?'Найти выход из «Тепла».':'Найти списанный глазной фильтр.'):'';
   const note=tick<noticeUntil?notice:goal;
   const busy=heat&&(tick<=view.busyUntil||combatIsBusy(combat!,true));
-  setHidden(el('goal'),!note||lock||cut||!!choices.length||busy||heat&&note===label);setText(el('goal'),note);el('goal').classList.toggle('a1-dim',tick>=noticeUntil&&age>240);
+  setHidden(el('goal'),!note||lock||cut||chapter==='replay'||!!choices.length||busy||heat&&note===label);setText(el('goal'),note);el('goal').classList.toggle('a1-dim',tick>=noticeUntil&&age>240);
   setHidden(el('thought'),tick>=thoughtUntil||lock||busy||!['street','heat'].includes(chapter));setHidden(el('mark'),tick>=markUntil||lock||chapter!=='street');
   if(!el('thought').hidden&&el('thought').classList.contains('a1-broadcast')){
    const feed=el('thought-kicker');feed.classList.toggle('a1-feed-rest',reduced);
@@ -718,6 +773,16 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const active=heat&&!!combat?.chronoActive;
   el('charge').classList.toggle('is-active',active);el('charge').classList.toggle('pulse',active&&!reduced);
   setText(el('charge-name'),active?'ХРОНО ×¼':'[Shift] ХРОНО');
+  const chain=heat?(combat?.chain??0):0;
+  setHidden(el('chain'),!heat||chain<2);
+  if(chain>=2)setText(el('chain'),`×${chain} ЦЕПЬ`);
+  const left=heat&&combat?remainingThreats(combat):0;
+  setHidden(el('threats'),!heat);
+  if(heat&&combat){
+   const unlocked=canExitCombat(combat);
+   const txt=left===0?(replayLog.length>5?'ЗАЧИЩЕНО · [V] ПОВТОР · [R] ЗАНОВО':'ЗАЧИЩЕНО · ВЫХОД'):unlocked?`ПРИЗРАК · ЦЕЛЕЙ: ${left} · [R] ЗАНОВО`:`ЦЕЛЕЙ: ${left} · [R] ЗАНОВО`;
+   setText(el('threats'),txt);el('threats').classList.toggle('is-clear',left===0||unlocked);
+  }
   const carried=combat?.env?.props.find(p=>p.id===combat?.env?.held);
   const weapon=combat?.player.weapon;
   setHidden(el('hand'),!heat||!carried&&!weapon);
@@ -726,9 +791,9 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const caption=el('caption');caption.hidden=chapter!=='prologue'&&chapter!=='escape';
   el('caption-next').hidden=chapter==='escape'&&age<210;setHidden(el('sound-start'),chapter!=='prologue'||el('sound-start').dataset.armed==='yes');
   if(!caption.hidden){
-   const intro=chapter==='prologue',within=age%300;
-   const card=intro&&age<880?story.prologueCaptions[beat]:'';
-   setText(el('caption-kicker'),'');setText(el('caption-line'),intro?(reduced?card:card.slice(0,Math.max(0,Math.floor((within-(beat===0?69:8))/2)))):'');
+   const intro=chapter==='prologue',within=age%160;
+   const card=intro&&age<460?story.prologueCaptions[beat]:'';
+   setText(el('caption-kicker'),'');setText(el('caption-line'),intro?(reduced?card:card.slice(0,Math.max(0,Math.floor((within-6)/2)))):'');
    el('caption-line').classList.toggle('a1-leader',intro);
    el('caption-next').classList.toggle('a1-film-skip',true);
   }
@@ -766,8 +831,11 @@ export function installExpandedAct(game:HTMLElement,query:URLSearchParams){
   const streetAmbience=chapter==='street'||chapter==='talk'&&!combat||chapter==='door'||chapter==='escape'&&age<546;
   const wet=stopped||tick-familyAt<60?0:streetAmbience?.8:lamp?.12:0;
   const drone=chapter==='heat'&&combat?combat.drones.filter(d=>!d.disabled&&Math.abs(d.x-combat!.player.x)<180).length:0;
-  const amb=[lamp,drone,tape,wet,lock||document.hidden].join('|');
-  if(amb!==lastAmbience||tick-lastAmbienceTick>=6){lastAmbience=amb;lastAmbienceTick=tick;sound.setAmbience({lamp,rain:wet,tape,drone:drone ? .46 : 0,clockMs:tick*dt,paused:lock||document.hidden})}
+  const activeSim=chapter==='replay'?replayState:chapter==='heat'?combat:null;
+  const leftNow=activeSim?remainingThreats(activeSim):0;
+  const combatMusic=!stopped&&activeSim&&leftNow>0?(activeSim.chain&&activeSim.chain>=2?3:activeSim.alarmed||activeSim.guards.some(g=>g.mode==='alert'||g.mode==='windup')?2:1):0;
+  const amb=[lamp,drone,tape,wet,combatMusic,lock||document.hidden].join('|');
+  if(amb!==lastAmbience||tick-lastAmbienceTick>=(combatMusic>0?2:6)){lastAmbience=amb;lastAmbienceTick=tick;sound.setAmbience({lamp,rain:wet,tape,drone:drone ? .46 : 0,combat:combatMusic,clockMs:tick*dt,paused:lock||document.hidden})}
   drawWorld();refresh();requestAnimationFrame(loop);
  }
  if(query.has('test'))Object.defineProperty(window,'judgementCassette',{get:()=>({chapter,tick,age,x,y,chip,news,pack,ada,adaRoute,honesty,truth,combat,lock,stat:statOf(),memoriesFound:Number(statOf().hasCharm),kiosk:kioskAt>=0,shot:lastShot,events:audit?.slice(),view:chapter==='heat'?{...view,glyph:lastGlyph}:null,effects:{casings:aftermath.casings.length,marks:aftermath.marks.length,shocks:aftermath.shocks.length}})});

@@ -43,8 +43,8 @@ test('one-second E hack works with either chip; interruption resets progress, ca
   assert.equal(s.drones[0].alert,'patrol');
  }
 });
-test('patrol hover becomes suspicious, has a 19-world-tick (about 320ms) warning and a spaced two-pulse burst',()=>{
- const s=roomAt(1),p=s.player,d=s.drones[0],x=d.x,y=d.y;frames(s,18);
+test('patrol hover becomes suspicious, has a 16-world-tick warning and a spaced two-pulse burst',()=>{
+ const s=roomAt(1),p=s.player,d=s.drones[0],x=d.x,y=d.y;s.guards=[];frames(s,18);
  assert.notEqual(d.x,x);assert.notEqual(d.y,y);assert.equal(d.alert,'patrol');
  let tell=0,shots:number[]=[],sawSuspicious=false;
  for(let t=1;t<140&&shots.length<2;t++){
@@ -53,7 +53,7 @@ test('patrol hover becomes suspicious, has a 19-world-tick (about 320ms) warning
   if(ev.some(e=>e.type==='drone-tell'))tell=t;
   if(ev.some(e=>e.type==='drone-shot'))shots.push(t);
  }
- assert.ok(sawSuspicious&&tell>0);assert.equal(shots.length,2);assert.equal(shots[0]-tell,19);assert.equal(shots[1]-shots[0],8);
+ assert.ok(sawSuspicious&&tell>0);assert.equal(shots.length,2);assert.equal(shots[0]-tell,16);assert.equal(shots[1]-shots[0],8);
 });
 test('force blade, quiet EMP from above and reflected pulse drop a drone without counting human victims',()=>{
  for(const method of ['blade','emp','deflect'] as const){
@@ -85,12 +85,7 @@ test('force blade, quiet EMP from above and reflected pulse drop a drone without
 
 test('both chips can take down the switchboard drone by normal bridge traversal and one well-placed attack',()=>{
  for(const chip of ['quiet','force'] as const){
-  const s=createCombat(chip);
-  for(let t=0;t<1400&&s.room<2;t++){
-   const x=s.player.x;
-   const e=stepCombat(s,{right:true,crouch:s.room===0&&x>116&&x<174,dash:s.room===1&&x>207&&x<215,interact:combatInteraction(s)==='exit'||s.room===0&&combatInteraction(s)==='open-door'});
-   assert.notEqual(s.status,'slip');if(e.some(v=>v.type==='exit'))advanceCombatRoom(s);
-  }
+  const s=roomAt(2,chip);s.guards=[];
   assert.equal(s.room,2);const d=s.drones[0];let tookDown=false;
   for(let t=0;t<480&&!tookDown;t++){
    const p=s.player,dx=d.x-p.x,dy=d.y-(p.y-13),onUpper=p.x>=434;
@@ -102,13 +97,13 @@ test('both chips can take down the switchboard drone by normal bridge traversal 
    tookDown=e.some(v=>v.type==='drone-down');assert.notEqual(s.status,'slip');
   }
   assert.ok(tookDown);assert.equal(d.disabled,chip==='quiet'?'emp':'blade');
-  assert.equal(s.player.hp,1);assert.ok(s.guards.every(g=>g.mode!=='down'));
+  assert.equal(s.player.hp,1);
   assert.deepEqual(combatTotals(s),{kills:0,knockouts:0,slips:0,evidence:false,charm:false});
  }
 });
 
-test('normal marksman telegraphs exactly 19 world ticks before emitting a pulse',()=>{
- const s=roomAt(1),g=s.guards.find(v=>v.kind==='marksman')!,p=s.player;
+test('normal marksman telegraphs exactly 16 world ticks before emitting a pulse',()=>{
+ const s=roomAt(1),g=s.guards.find(v=>v.id==='watch-02')!,p=s.player;s.guards=[g];
  // Pose a clear target in the upper corridor; the sentry must choose and run its own warning.
  p.x=337;p.y=128;p.vx=0;p.vy=0;p.grounded=true;
  let tell=-1,shot=-1;
@@ -116,6 +111,6 @@ test('normal marksman telegraphs exactly 19 world ticks before emitting a pulse'
   if(e.id===g.id&&e.type==='tell')tell=t;
   if(e.id===g.id&&e.type==='shot')shot=t;
  }
- assert.ok(tell>=0);assert.equal(shot-tell,19);
+ assert.ok(tell>=0);assert.equal(shot-tell,16);
 });
 

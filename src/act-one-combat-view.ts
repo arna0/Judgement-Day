@@ -105,8 +105,11 @@ export function paintLooseWeapon(c:Pen,w:LooseWeapon,camera:number){
  const a=w.state==='thrown'||Math.abs(w.angle)>.01?w.angle:0,dx=Math.cos(a),dy=Math.sin(a);
  const line=(col:string,u:number,v:number,U:number,V:number,n=1)=>chronoRaster(c,col,1,x+dx*u-dy*v,y+dy*u+dx*v,x+dx*U-dy*V,y+dy*U+dx*V,n);
  c.save();const length=w.kind==='pistol'?4:w.kind==='shotgun'?8:6;
- line('#0f1423',-length,0,length,0,3);line('#819099',-length,0,length,0);
- line('#4c5767',-1,1,-2,3,2);line('#9b806c',-2,1,-3,3);
- if(w.kind==='shotgun')line('#b89b80',0,1,4,1);else if(w.kind==='smg')line('#758698',1,1,2,4);
+ if(w.state==='loose'){
+  c.fillStyle='#f6d48f';c.globalAlpha=.32;c.fillRect(x-length-1,y-2,length*2+3,5);c.globalAlpha=1;
+ }
+ line('#0f1423',-length,0,length,0,3);line('#b4c8d1',-length,0,length,0);
+ line('#4c5767',-1,1,-2,3,2);line('#c59f7e',-2,1,-3,3);
+ if(w.kind==='shotgun')line('#e3be8f',0,1,4,1);else if(w.kind==='smg')line('#9cb5cc',1,1,2,4);
  c.restore();
 }
